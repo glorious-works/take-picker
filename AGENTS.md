@@ -1,0 +1,42 @@
+# take-picker
+
+A local command-line tool that takes several videos of the same song, lines up each sung line across the takes, scores every line of every take, lets you pick the best one per line in a browser page, and renders one video from the picks. A Glorious Works tool, listed in Works at https://glorious.works/works/take-picker/. What matters most: cuts land in breaths, nothing is lost or doubled at a join, nothing in the output is generated, and the picker is quick and pleasant to use.
+
+**Stack:** Python 3.13 (venv in `.venv`), faster-whisper `large-v3-turbo` for word timings (Apple GPU via ctranslate2's experimental `mps` device, about twice the CPU's speed on the M2; it intermittently raises `IndexError: vector` inside `generate()`, not tied to the audio, and a process that has hit it keeps failing, so after one failure the run stays on CPU int8; unreported upstream as of 29 Nov 2026), librosa pYIN for pitch, numpy for sharpness and audio joins, Homebrew ffmpeg 9 for all media work. The picker is one static HTML page served by a stdlib `http.server` on 127.0.0.1.
+
+## Key files
+- `takepicker/cli.py`: entry point (`take-picker`), argument handling, analyse then serve or render.
+- `takepicker/analyse.py`: per-take caching (preview copy, transcript, pitch, sharpness), line building, alignment, scoring, suggested comp; writes `project.json` and `picks.json`.
+- `takepicker/align.py`: pure logic (lyric lines, word-to-line matching, cut points at the quietest moment of each gap, the switch-penalised best path). Unit-tested.
+- `takepicker/score.py`: per-line measurements and the 0-100 score; weights in `WEIGHTS`.
+- `takepicker/render.py`: frame-snapped pieces from the originals, equal-power 60 ms audio crossfades in numpy, concat and mux.
+- `takepicker/server.py` and `takepicker/static/index.html`: the picker (range-request video serving, picks autosave, render with progress).
+- `scripts/make-test-takes.sh`: three synthetic text-to-speech takes plus `lyrics.txt` for an end-to-end run.
+
+## Conventions and gotchas
+- Projects live outside the repo, in `~/Movies/Take Picker/<name>/` (override with `--home`). Each holds `project.json`, `picks.json`, `proxies/`, `cache/` and the rendered `<name> comp <timestamp>.mp4`.
+- Caches are keyed on file path, size and mtime (plus model, language and lyrics for transcripts), so re-running on the same folder is fast and keeps picks if the analysis comes out the same.
+- Do not install OpenCV into the venv: its bundled libavdevice clashes with PyAV's (used by faster-whisper) and macOS warns of crashes. Sharpness is a numpy Laplacian for that reason; there is no face detection.
+- Homebrew's plain `ffmpeg` has no `zscale` or `libplacebo`, so there is no HDR tone-mapping. HDR (HLG/PQ) sources render as 10-bit HEVC with the reference take's colour tags, set with a `setparams` filter because `hevc_videotoolbox` ignores `-color_*` output options; preview copies are 8-bit H.264 and look a little flat. That encoder is macOS-only, so an HDR render elsewhere fails (untested; SDR uses libx264).
+- Made and tested on macOS with Apple Silicon only. Browser, file-reveal and GPU choices are guarded by platform so other systems should work, but none has been tried.
+- Timing comes from the reference take (most like the others, or best-matching the lyrics): its frame rate and size set the output, capped at 1920 on the long side.
+- The POST endpoints need the `X-Take-Picker: 1` header and a 127.0.0.1/localhost Host header, so other web pages cannot drive the picker.
+- `.env.example` exists for the convention only: the tool reads no environment variables.
+- **This is a public Glorious Works repo.** Commits are authored as `Glorious Works <hello@glorious.works>`, set in this repo's git config; keep it. Merge PRs locally (`git merge --ff-only` on `main`, then push), never with GitHub's merge button or `gh pr merge`, which author the commit as whoever merges, and never enable auto-merge. Nothing personal goes in code, docs, fixtures or history: no real people's names beyond the maintainer's, no real recordings, no song lyrics (the test takes are synthetic and their lyrics were written for them).
+- The README ends "Made with AI: colophon", and the site's colophon names Take Picker in its disclosure. Keep both.
+
+## Verify
+Run these before committing; they must pass on `main`.
+```bash
+.venv/bin/python -m pytest -q
+```
+End to end, on synthetic takes (needs ffmpeg; the first run downloads the Whisper model, about 1.6 GB):
+```bash
+scripts/make-test-takes.sh /tmp/tp-takes
+.venv/bin/take-picker /tmp/tp-takes --home /tmp/tp-projects --render
+```
+
+## Session sync (local and cloud)
+Work on this repo happens both on Stephan's laptop and in Claude Code cloud sessions, and each side only sees what is pushed to GitHub. Cloud sessions start from the default branch, so unmerged PR branches and unpushed local commits are invisible to them.
+- **At the start of a session:** run `git fetch`, then check whether the current branch is behind or ahead of its remote, whether the working tree has uncommitted changes, and whether there are open PRs (`gh pr list`) from other sessions. Report anything out of line before changing code. (Local sessions get this from a SessionStart hook; cloud sessions must do it themselves.)
+- **Before ending a session:** commit and push the work, or open a PR, so the other side can see it. If anything is left uncommitted or unpushed, say so.

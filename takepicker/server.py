@@ -1,0 +1,204 @@
+"""Local web server for the picker: the page, the preview videos, picks and rendering."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import platform
+import re
+import subprocess
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from . import render
+
+STATIC = Path(__file__).parent / "static"
+
+
+def reveal(path: Path) -> None:
+    """Show a file in Finder, Explorer or the file manager."""
+    system = platform.system()
+    if system == "Darwin":
+        subprocess.run(["open", "-R", str(path)])
+    elif system == "Windows":
+        subprocess.run(["explorer", f"/select,{path}"])
+    else:
+        subprocess.run(["xdg-open", str(path.parent)])
+
+
+class State:
+    def __init__(self, project_dir: Path):
+        self.dir = project_dir.resolve()
+        self.lock = threading.Lock()
+        self.status = {"state": "idle"}
+
+    def project(self) -> dict:
+        return json.loads((self.dir / "project.json").read_text())
+
+    def picks(self) -> list:
+        return json.loads((self.dir / "picks.json").read_text())["picks"]
+
+    def save_picks(self, picks: list) -> None:
+        proj = self.project()
+        if len(picks) != len(proj["segments"]):
+            raise ValueError("wrong number of picks")
+        for p, seg in zip(picks, proj["segments"]):
+            if p is not None and (not isinstance(p, int) or not 0 <= p < len(seg["cells"])
+                                  or seg["cells"][p] is None):
+                raise ValueError("pick refers to a take that cannot be used there")
+        tmp = self.dir / "picks.json.tmp"
+        tmp.write_text(json.dumps({"signature": proj["signature"], "picks": picks}))
+        tmp.replace(self.dir / "picks.json")
+
+    def start_render(self) -> bool:
+        with self.lock:
+            if self.status.get("state") == "rendering":
+                return False
+            self.status = {"state": "rendering", "progress": 0.0, "message": "Starting"}
+
+        def progress(frac, msg):
+            self.status = {"state": "rendering", "progress": round(frac, 3), "message": msg}
+
+        def work():
+            t0 = time.time()
+            try:
+                out = render.render(self.dir, self.project(), self.picks(), progress)
+                self.status = {"state": "done", "output": out.name,
+                               "seconds": round(time.time() - t0)}
+            except Exception as e:  # report to the page rather than die silently
+                self.status = {"state": "error", "message": str(e)[-1500:]}
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+
+def make_handler(state: State, port: int):
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "TakePicker"
+
+        def log_message(self, *args):
+            pass
+
+        def _host_ok(self) -> bool:
+            if self.headers.get("Host") not in allowed_hosts:
+                self.send_error(403)
+                return False
+            return True
+
+        def _json(self, obj, status=200):
+            body = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if not self._host_ok():
+                return
+            path = unquote(urlparse(self.path).path)
+            if path == "/":
+                return self._file(STATIC / "index.html", "text/html; charset=utf-8")
+            if path == "/api/project":
+                return self._json({"project": state.project(), "picks": state.picks()})
+            if path == "/api/status":
+                return self._json(state.status)
+            if path.startswith("/media/"):
+                f = (state.dir / path[len("/media/"):]).resolve()
+                if state.dir in f.parents and f.is_file():
+                    return self._file(f)
+            self.send_error(404)
+
+        def do_POST(self):
+            if not self._host_ok():
+                return
+            if self.headers.get("X-Take-Picker") != "1":
+                return self.send_error(403)
+            path = urlparse(self.path).path
+            length = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(length) or b"{}")
+            try:
+                if path == "/api/picks":
+                    state.save_picks(data["picks"])
+                    return self._json({"ok": True})
+                if path == "/api/render":
+                    if "picks" in data:
+                        state.save_picks(data["picks"])
+                    started = state.start_render()
+                    return self._json({"ok": started}, 200 if started else 409)
+                if path == "/api/reveal":
+                    out = state.status.get("output")
+                    if out and (state.dir / out).is_file():
+                        reveal(state.dir / out)
+                    return self._json({"ok": True})
+            except (ValueError, KeyError, TypeError) as e:
+                return self._json({"ok": False, "error": str(e)}, 400)
+            self.send_error(404)
+
+        def _file(self, f: Path, ctype: str | None = None):
+            size = f.stat().st_size
+            ctype = ctype or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            start, end, status = 0, size - 1, 200
+            rng = self.headers.get("Range")
+            m = re.match(r"bytes=(\d*)-(\d*)$", rng or "")
+            if m and (m.group(1) or m.group(2)):
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                else:
+                    start = max(0, size - int(m.group(2)))
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                status = 206
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(start)
+                    left = end - start + 1
+                    while left > 0:
+                        chunk = fh.read(min(1 << 16, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the browser cancelled a range request, which is normal for video
+
+    return Handler
+
+
+def serve(project_dir: Path, port: int, open_browser: bool) -> None:
+    state = State(project_dir)
+    httpd = None
+    for p in range(port, port + 20):
+        try:
+            httpd = ThreadingHTTPServer(("127.0.0.1", p), make_handler(state, p))
+            port = p
+            break
+        except OSError:
+            continue
+    if httpd is None:
+        raise SystemExit("No free port found for the picker.")
+    url = f"http://127.0.0.1:{port}/"
+    print(f"Picker running at {url}  (Ctrl-C to stop)", flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")

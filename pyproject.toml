@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "take-picker"
+version = "0.1.0"
+description = "Comp the best line from each of several takes of a song into one video"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Glorious Works", email = "hello@glorious.works" }]
+requires-python = ">=3.11"
+dependencies = [
+  "faster-whisper>=1.1",
+  "librosa>=0.10",
+  "numpy",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.urls]
+Homepage = "https://glorious.works/works/take-picker/"
+Source = "https://github.com/glorious-works/take-picker"
+
+[project.scripts]
+take-picker = "takepicker.cli:main"
+
+[tool.setuptools]
+packages = ["takepicker"]
+
+[tool.setuptools.package-data]
+takepicker = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

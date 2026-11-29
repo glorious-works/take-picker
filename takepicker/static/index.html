@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Take Picker</title>
+<style>
+:root {
+  --bg: #14151a; --panel: #1d1f26; --raise: #262932; --line: #2c2f39;
+  --text: #eceef3; --muted: #9298a7; --accent: #ffd166;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+header { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; background: var(--bg); z-index: 5; }
+h1 { font-size: 16px; margin: 0 10px 0 0; font-weight: 650; white-space: nowrap; }
+h1 small { color: var(--muted); font-weight: 400; margin-left: 8px; }
+button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: #4b505e; }
+button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+button[hidden] { display: none; }
+#status { color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+#status.err { color: #ff8b7a; }
+.track { height: 4px; width: 120px; background: var(--raise); border-radius: 2px; overflow: hidden; display: none; }
+.track i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+main { display: grid; grid-template-columns: minmax(300px, 40%) 1fr; gap: 24px; padding: 16px 20px 40px; }
+.left { position: sticky; top: 70px; align-self: start; }
+.screen { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: var(--ar, 9/16);
+  max-height: 60vh; max-width: 100%; margin: 0 auto; }
+.screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
+.screen video.on { visibility: visible; }
+#badge { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 999px; font-weight: 650;
+  font-size: 12px; color: #111; z-index: 2; }
+.now { margin: 10px 2px 4px; color: var(--muted); min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip { display: flex; height: 28px; border-radius: 7px; overflow: hidden; position: relative; cursor: pointer; background: var(--panel); }
+.strip .s { height: 100%; border-right: 1px solid rgba(0,0,0,.4); }
+.strip .s.cur { box-shadow: inset 0 0 0 2px #fff; }
+#playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; display: none; pointer-events: none; }
+.stripinfo { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chip { display: flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: 8px; background: var(--panel); font-size: 12px; }
+.chip .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.chip .file { color: var(--muted); }
+.chip .warn { color: #ff9f7a; }
+.keys { color: var(--muted); font-size: 12px; margin-top: 16px; line-height: 1.9; }
+kbd { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-family: inherit; font-size: 11px; }
+table { border-collapse: separate; border-spacing: 0 4px; width: 100%; }
+th { font-weight: 600; font-size: 12px; text-align: center; padding: 0 4px 2px; position: sticky; top: 58px; background: var(--bg); z-index: 1; }
+th.lyric { text-align: left; color: var(--muted); font-weight: 500; }
+tr.seg td { background: var(--panel); }
+td.lyric { padding: 8px 12px; border-radius: 8px 0 0 8px; width: 100%; cursor: pointer; }
+tr.seg.cur td.lyric { box-shadow: inset 3px 0 0 var(--accent); }
+td.lyric .n { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; display: inline-block; min-width: 18px; }
+td.lyric.special { color: var(--muted); font-style: italic; }
+td.cell { padding: 4px 3px; }
+td.cell:last-child { border-radius: 0 8px 8px 0; padding-right: 6px; }
+.pill { width: 56px; height: 36px; border-radius: 8px; border: 2px solid transparent; display: flex; align-items: center;
+  justify-content: center; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; position: relative;
+  background: var(--raise); color: var(--text); user-select: none; }
+.pill:hover { border-color: var(--c, #888); }
+.pill.picked { background: var(--c, #ddd); color: #111; }
+.pill.na { cursor: default; color: #4c505c; background: transparent; }
+.pill.na:hover { border-color: transparent; }
+.pill.cut { --c: #8a8f9c; font-weight: 500; font-size: 12px; }
+.pill .star { position: absolute; top: -6px; right: -4px; font-size: 12px; color: var(--accent); }
+.pill.picked .star { color: #fff; text-shadow: 0 0 2px #000; }
+.pill .bar { position: absolute; left: 6px; right: 6px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }
+.pill .bar i { display: block; height: 100%; background: var(--c); }
+.pill.picked .bar { background: rgba(0,0,0,.18); }
+.pill.picked .bar i { background: rgba(0,0,0,.55); }
+.tip { position: fixed; pointer-events: none; background: #050507; border: 1px solid var(--line); padding: 9px 11px;
+  border-radius: 8px; font-size: 12px; line-height: 1.55; z-index: 20; max-width: 300px; display: none; }
+.tip b { font-weight: 650; }
+.tip .heard { color: var(--muted); font-style: italic; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } .left { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="name">Take Picker</span><small id="meta"></small></h1>
+  <button id="play" class="primary" title="Play the comp from the selected line (Enter)">&#9654; Play comp</button>
+  <button id="reset" title="Go back to the suggested picks">Reset to suggested</button>
+  <span id="status"></span>
+  <span class="track" id="track"><i></i></span>
+  <button id="reveal" hidden>Show in Finder</button>
+  <button id="watch" hidden>Watch</button>
+  <button id="render" class="primary">Render video</button>
+</header>
+<main>
+  <section class="left">
+    <div class="screen" id="screen"><span id="badge"></span></div>
+    <div class="now" id="now"></div>
+    <div class="strip" id="strip"><div id="playhead"></div></div>
+    <div class="stripinfo"><span id="cuts"></span><span id="length"></span></div>
+    <div class="legend" id="legend"></div>
+    <div class="keys">
+      <kbd>&uarr;</kbd> <kbd>&darr;</kbd> move between lines &nbsp;
+      <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>1</kbd>&ndash;<kbd>8</kbd> pick a take &nbsp;
+      <kbd>Space</kbd> hear the line &nbsp; <kbd>Enter</kbd> play the comp from here &nbsp; <kbd>Esc</kbd> stop
+    </div>
+  </section>
+  <section>
+    <table><thead id="head"></thead><tbody id="rows"></tbody></table>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const COLORS = ["#ff7a59", "#3ec7c2", "#ffd166", "#8bd450", "#b48cff", "#ff6fb5", "#4cc3ff", "#ffa24c"];
+const S = { p: null, picks: [], cur: 0, videos: [], play: null, saveTimer: null, poll: null, strip: {} };
+const $ = (s) => document.querySelector(s);
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "X-Take-Picker": "1" },
+  };
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+const segs = () => S.p.segments;
+const cellOf = (i, t) => (t == null ? null : segs()[i].cells[t]);
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+async function init() {
+  const d = await api("/api/project");
+  S.p = d.project; S.picks = d.picks;
+  const nLines = segs().filter((s) => s.kind === "line").length;
+  document.title = `Take Picker: ${S.p.name}`;
+  $("#name").textContent = S.p.name;
+  $("#meta").textContent = `${S.p.takes.length} takes, ${nLines} lines`;
+  const ref = S.p.takes[S.p.reference];
+  $("#screen").style.setProperty("--ar", `${ref.width} / ${ref.height}`);
+  const top = Math.max(...S.p.takes.map((t) => t.gain_db));
+  S.p.takes.forEach((t) => {
+    const v = document.createElement("video");
+    v.src = "/media/" + t.proxy; v.preload = "auto"; v.playsInline = true;
+    v.volume = Math.min(1, Math.pow(10, (t.gain_db - top) / 20));
+    $("#screen").appendChild(v); S.videos.push(v);
+  });
+  buildLegend(); buildTable(); refresh();
+  select(segs().findIndex((s) => s.kind === "line"), false);
+  showTake(S.picks[S.cur] ?? S.p.reference);
+  checkStatus(true);
+}
+
+function buildLegend() {
+  const ref = S.p.reference;
+  $("#legend").innerHTML = S.p.takes.map((t, i) => {
+    const off = t.key_offset;
+    const warn = i !== ref && Math.abs(off) >= 0.4
+      ? ` <span class="warn" title="Joins between these takes may jump in pitch">${off > 0 ? "+" : ""}${off.toFixed(1)} semitone vs Take ${ref + 1}</span>` : "";
+    return `<span class="chip"><span class="dot" style="background:${COLORS[i]}"></span><b>${t.label}</b><span class="file">${esc(t.name)}</span>${warn}</span>`;
+  }).join("");
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+function buildTable() {
+  const T = S.p.takes;
+  $("#head").innerHTML = `<tr><th class="lyric">Line</th>${T.map((t, i) => `<th style="color:${COLORS[i]}">${t.label}</th>`).join("")}<th></th></tr>`;
+  let n = 0;
+  $("#rows").innerHTML = segs().map((seg, i) => {
+    const line = seg.kind === "line";
+    if (line) n++;
+    const scores = seg.cells.map((c) => (c && c.score != null ? c.score : -1));
+    const best = Math.max(...scores);
+    const offered = seg.cells.filter(Boolean).length;
+    const cells = seg.cells.map((c, t) => {
+      if (!c) return `<td class="cell"><div class="pill na" title="Not found in this take">&ndash;</div></td>`;
+      const star = line && offered > 1 && c.score === best ? `<span class="star">&#9733;</span>` : "";
+      const label = line ? c.score : "&#9656;";
+      const bar = line ? `<span class="bar"><i style="width:${c.score}%"></i></span>` : "";
+      return `<td class="cell"><div class="pill" data-i="${i}" data-t="${t}" style="--c:${COLORS[t]}">${label}${star}${bar}</div></td>`;
+    }).join("");
+    const cut = line ? `<td class="cell"></td>` : `<td class="cell"><div class="pill cut" data-i="${i}" data-t="cut" title="Leave this out">Cut</div></td>`;
+    const lyric = line ? `<span class="n">${n}</span>${esc(seg.text)}` : esc(seg.text);
+    return `<tr class="seg" data-i="${i}"><td class="lyric${line ? "" : " special"}" data-i="${i}">${lyric}</td>${cells}${cut}</tr>`;
+  }).join("");
+}
+
+function refresh() {
+  document.querySelectorAll(".pill[data-t]").forEach((el) => {
+    const i = +el.dataset.i, t = el.dataset.t === "cut" ? null : +el.dataset.t;
+    el.classList.toggle("picked", S.picks[i] === t);
+  });
+  renderStrip();
+}
+
+function plan(from = 0) {
+  const items = [];
+  segs().forEach((seg, i) => {
+    if (i < from) return;
+    const t = S.picks[i], c = cellOf(i, t);
+    if (c) items.push({ seg: i, take: t, start: c.start, end: c.end });
+  });
+  return items;
+}
+
+function renderStrip() {
+  const items = plan();
+  const total = items.reduce((a, it) => a + (it.end - it.start), 0) || 1;
+  let x = 0, cuts = 0;
+  S.strip = {};
+  const html = items.map((it, k) => {
+    const w = (it.end - it.start) / total * 100;
+    S.strip[it.seg] = { x, w, start: it.start, dur: it.end - it.start };
+    x += w;
+    const prev = items[k - 1];
+    if (prev && !(prev.take === it.take && Math.abs(prev.end - it.start) < 0.02)) cuts++;
+    return `<div class="s${it.seg === S.cur ? " cur" : ""}" data-i="${it.seg}" style="width:${w}%;background:${COLORS[it.take]}" title="${esc(segs()[it.seg].text)}"></div>`;
+  }).join("");
+  $("#strip").innerHTML = html + `<div id="playhead"></div>`;
+  $("#cuts").textContent = cuts === 1 ? "1 cut" : `${cuts} cuts`;
+  $("#length").textContent = fmt(total);
+}
+
+function select(i, scroll = true) {
+  if (i < 0 || i >= segs().length) return;
+  S.cur = i;
+  document.querySelectorAll("tr.seg").forEach((tr) => tr.classList.toggle("cur", +tr.dataset.i === i));
+  document.querySelectorAll(".strip .s").forEach((d) => d.classList.toggle("cur", +d.dataset.i === i));
+  if (scroll) document.querySelector(`tr.seg[data-i="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const t = S.picks[i];
+  $("#now").textContent = segs()[i].text + (t != null ? `  (Take ${t + 1})` : "  (cut)");
+}
+
+function pick(i, t, preview = true) {
+  if (t !== null && !cellOf(i, t)) return;
+  S.picks[i] = t;
+  refresh(); select(i, false);
+  clearTimeout(S.saveTimer);
+  S.saveTimer = setTimeout(() => api("/api/picks", { picks: S.picks }), 300);
+  if (preview && t !== null) previewLine(i);
+}
+
+function showTake(t) {
+  S.videos.forEach((v, i) => v.classList.toggle("on", i === t));
+  const b = $("#badge");
+  b.textContent = S.p.takes[t].label; b.style.background = COLORS[t];
+}
+
+function stop() {
+  if (S.play) { S.play.stop = true; S.play = null; }
+  S.videos.forEach((v) => v.pause());
+  const ph = $("#playhead"); if (ph) ph.style.display = "none";
+  $("#play").innerHTML = "&#9654; Play comp";
+}
+
+function seekTo(v, t) {
+  return new Promise((res) => {
+    if (Math.abs(v.currentTime - t) < 0.01) return res();
+    const done = () => { v.removeEventListener("seeked", done); res(); };
+    v.addEventListener("seeked", done);
+    v.currentTime = t;
+  });
+}
+
+function prep(next, cur) {
+  if (!next || next.take === cur.take) return;
+  const v = S.videos[next.take];
+  v.pause(); v.currentTime = next.start;
+}
+
+async function playItems(items, comp) {
+  stop();
+  if (!items.length) return;
+  const run = { stop: false, k: 0, comp };
+  S.play = run;
+  if (comp) $("#play").innerHTML = "&#9632; Stop";
+  const first = items[0], v0 = S.videos[first.take];
+  await seekTo(v0, first.start);
+  if (run.stop) return;
+  showTake(first.take); select(first.seg, comp);
+  prep(items[1], first);
+  await v0.play().catch(() => {});
+  const tick = () => {
+    if (run.stop) return;
+    const it = items[run.k], v = S.videos[it.take];
+    if (v.currentTime >= it.end - 0.008 || v.ended) {
+      run.k++;
+      const nx = items[run.k];
+      if (!nx) { stop(); return; }
+      if (!(nx.take === it.take && Math.abs(nx.start - it.end) < 0.02)) {
+        v.pause();
+        const nv = S.videos[nx.take];
+        if (Math.abs(nv.currentTime - nx.start) > 0.03) nv.currentTime = nx.start;
+        showTake(nx.take);
+        nv.play().catch(() => {});
+      }
+      select(nx.seg, comp);
+      prep(items[run.k + 1], nx);
+    }
+    if (comp) {
+      const cur = items[run.k], pos = S.strip[cur.seg], ph = $("#playhead");
+      if (pos && ph) {
+        const f = Math.max(0, Math.min(1, (S.videos[cur.take].currentTime - pos.start) / pos.dur));
+        ph.style.display = "block"; ph.style.left = `${pos.x + f * pos.w}%`;
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function previewLine(i) {
+  const t = S.picks[i], c = cellOf(i, t);
+  if (c) playItems([{ seg: i, take: t, start: c.start, end: c.end }], false);
+}
+
+function playComp() {
+  if (S.play && S.play.comp) return stop();
+  playItems(plan(S.cur), true);
+}
+
+function stepTake(dir) {
+  const cells = segs()[S.cur].cells;
+  const opts = cells.map((c, t) => (c ? t : null)).filter((t) => t !== null);
+  if (segs()[S.cur].kind !== "line") opts.push(null);
+  const at = opts.indexOf(S.picks[S.cur]);
+  pick(S.cur, opts[(at + dir + opts.length) % opts.length]);
+}
+
+document.addEventListener("click", (e) => {
+  const pill = e.target.closest(".pill[data-t]");
+  if (pill) return pick(+pill.dataset.i, pill.dataset.t === "cut" ? null : +pill.dataset.t);
+  const lyric = e.target.closest("td.lyric");
+  if (lyric) { select(+lyric.dataset.i, false); return previewLine(+lyric.dataset.i); }
+  const s = e.target.closest(".strip .s");
+  if (s) { select(+s.dataset.i); stop(); return playComp(); }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === "ArrowDown" || k === "ArrowUp") {
+    e.preventDefault(); stop(); select(S.cur + (k === "ArrowDown" ? 1 : -1));
+  } else if (k === "ArrowRight" || k === "ArrowLeft") {
+    e.preventDefault(); stepTake(k === "ArrowRight" ? 1 : -1);
+  } else if (/^[1-8]$/.test(k)) {
+    pick(S.cur, +k - 1);
+  } else if (k === " ") {
+    e.preventDefault(); if (S.play) stop(); else previewLine(S.cur);
+  } else if (k === "Enter") {
+    e.preventDefault(); playComp();
+  } else if (k === "Escape") {
+    stop();
+  }
+});
+
+$("#play").onclick = playComp;
+$("#reset").onclick = () => {
+  S.picks = S.p.suggested.slice(); refresh(); select(S.cur, false);
+  api("/api/picks", { picks: S.picks });
+};
+
+$("#render").onclick = async () => {
+  stop();
+  const r = await api("/api/render", { picks: S.picks });
+  if (!r.ok) setStatus(r.error || "A render is already running", true);
+  checkStatus();
+};
+$("#reveal").onclick = () => api("/api/reveal", {});
+$("#watch").onclick = () => { if (S.output) window.open("/media/" + encodeURIComponent(S.output), "_blank"); };
+
+function setStatus(msg, err = false) {
+  const el = $("#status"); el.textContent = msg; el.classList.toggle("err", err); el.title = msg;
+}
+
+async function checkStatus(once = false) {
+  clearTimeout(S.poll);
+  const st = await api("/api/status");
+  const track = $("#track");
+  if (st.state === "rendering") {
+    setStatus(`Rendering: ${st.message}`);
+    track.style.display = "block"; track.firstElementChild.style.width = `${Math.round(st.progress * 100)}%`;
+    $("#render").disabled = true;
+    S.poll = setTimeout(() => checkStatus(), 600);
+    return;
+  }
+  track.style.display = "none"; $("#render").disabled = false;
+  if (st.state === "done") {
+    S.output = st.output;
+    setStatus(`Saved "${st.output}" (${st.seconds}s)`);
+    $("#reveal").hidden = false; $("#watch").hidden = false;
+  } else if (st.state === "error") {
+    setStatus(`Render failed: ${st.message}`, true);
+  }
+}
+
+const tip = $("#tip");
+document.addEventListener("mousemove", (e) => {
+  const pill = e.target.closest(".pill[data-t]");
+  if (!pill || pill.dataset.t === "cut") { tip.style.display = "none"; return; }
+  const i = +pill.dataset.i, t = +pill.dataset.t, c = cellOf(i, t);
+  if (!c || !c.metrics) { tip.style.display = "none"; return; }
+  const m = c.metrics, rows = [`<b>Take ${t + 1}: ${c.score}</b>`];
+  if (m.tune != null) rows.push(`Pitch: ${Math.round(m.tune)} cents off the note, typically`);
+  if (m.melody != null) rows.push(`Melody: ${m.melody.toFixed(2)} semitones from the other takes`);
+  rows.push(`Voice heard over ${Math.round(m.voice * 100)}% of the line`);
+  rows.push(`Words matched: ${Math.round(m.words * 100)}%`);
+  if (m.sharp != null) rows.push(`Picture sharpness: ${Math.round(m.sharp * 100)}% of the sharpest take`);
+  if (m.clip > 0.0005) rows.push(`<span style="color:#ff9f7a">Some distortion (clipping)</span>`);
+  if (c.heard) rows.push(`<span class="heard">Heard: "${esc(c.heard)}"</span>`);
+  tip.innerHTML = rows.join("<br>");
+  tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  const y = Math.min(e.clientY + 14, window.innerHeight - tip.offsetHeight - 8);
+  tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+});
+
+init();
+</script>
+</body>
+</html>

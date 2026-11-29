@@ -1,0 +1,22 @@
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# local Claude Code state
+.claude/
+
+# env files: secrets live here, never committed
+.env
+.env.*
+!.env.example
+
+*.pem
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
