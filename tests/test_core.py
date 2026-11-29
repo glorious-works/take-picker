@@ -34,6 +34,21 @@ def test_capitalised_word_starts_a_line_even_without_a_gap():
     assert [l["tokens"][0] for l in align.lines_from_words(w)] == ["the", "the"]
 
 
+def test_i_contractions_do_not_split_a_line_midway():
+    w = words([("and", 0.0, 0.4), ("now", 0.4, 0.9), ("you", 0.9, 1.3), ("know", 1.3, 1.7),
+               ("I'm", 1.72, 2.0), ("never", 2.02, 2.4), ("going", 2.42, 2.8), ("back", 2.82, 3.2)])
+    assert len(align.lines_from_words(w)) == 1
+
+
+def test_long_interruption_mid_line_is_not_absorbed():
+    lines = align.lines_from_lyrics("hello world today")
+    tokens, line_of = align.flatten(lines)
+    take = words([("hello", 0.0, 0.4), ("wait", 5.0, 5.4), ("sorry", 5.5, 5.9), ("world", 10.0, 10.4),
+                  ("today", 10.5, 10.9)])
+    lo, _ = align.assign_words(tokens, line_of, take)
+    assert lo == [0, None, None, 0, 0]
+
+
 def test_refine_words_trims_leading_silence_into_a_visible_gap():
     sr = 16000
     y = np.concatenate([np.ones(sr) * .5, np.zeros(sr // 2), np.ones(sr) * .5]).astype(np.float32)

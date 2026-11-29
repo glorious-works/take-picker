@@ -13,6 +13,9 @@ import numpy as np
 
 AVAILABLE_MATCH = 0.3   # share of a line's words a take must match to be offered for it
 ORPHAN_GAP = 2.0        # unmatched words further than this from any matched word are dropped
+ENV_WIN = 0.03          # seconds; default window for rms_envelope
+HALF_WIN = ENV_WIN / 2
+I_CONTRACTIONS = {"i", "im", "ill", "ive", "id"}
 
 
 def norm(word: str) -> str:
@@ -49,7 +52,8 @@ def refine_words(words: list[dict], env: np.ndarray, hop: float, rel: float = 0.
     out = []
     for w in words:
         w = dict(w)
-        i0, i1 = int(w["start"] / hop), int(math.ceil(w["end"] / hop))
+        i0 = max(0, int(w["start"] / hop))
+        i1 = max(i0, int(math.ceil(w["end"] / hop)))
         runs: list[list] = []   # [loud?, first frame, length]
         for k, v in enumerate(env[i0:i1 + 1] > thr):
             if runs and runs[-1][0] == v:
@@ -63,8 +67,8 @@ def refine_words(words: list[dict], env: np.ndarray, hop: float, rel: float = 0.
             runs = runs[:-2]
         loud = [r for r in runs if r[0]]
         if loud:
-            ns = (i0 + loud[0][1]) * hop + 0.015 - 0.02
-            ne = (i0 + loud[-1][1] + loud[-1][2] - 1) * hop + 0.015 + 0.02
+            ns = (i0 + loud[0][1]) * hop + HALF_WIN - 0.02
+            ne = (i0 + loud[-1][1] + loud[-1][2] - 1) * hop + HALF_WIN + 0.02
             if ne - ns >= 0.08:
                 w["start"] = round(max(w["start"], ns), 3)
                 w["end"] = round(min(w["end"], ne), 3)
@@ -88,7 +92,7 @@ def lines_from_words(words: list[dict], gap: float = 0.35, max_len: float = 7.0,
             g = w["start"] - prev["end"]
             dur = prev["end"] - cur[0]["start"]
             mark = prev["w"].rstrip()[-1:]
-            capital = w["w"][:1].isupper() and norm(w["w"]) != "i"
+            capital = w["w"][:1].isupper() and norm(w["w"]) not in I_CONTRACTIONS
             new_seg = w.get("seg") != prev.get("seg")
             if (g >= gap or dur >= max_len
                     or (dur >= 1.5 and (mark in ".!?;:" or capital or new_seg))
@@ -148,7 +152,7 @@ def assign_words(ref_tokens: list[str], ref_line_of: list[int], words: list[dict
         nxt = matched[pos] if pos < len(matched) else None
         gp = words[j]["start"] - words[prv]["end"] if prv is not None else math.inf
         gn = words[nxt]["start"] - words[j]["end"] if nxt is not None else math.inf
-        if prv is not None and nxt is not None and line[prv] == line[nxt]:
+        if prv is not None and nxt is not None and line[prv] == line[nxt] and min(gp, gn) <= ORPHAN_GAP:
             line[j] = line[prv]
         elif min(gp, gn) <= ORPHAN_GAP:
             line[j] = line[prv] if gp <= gn else line[nxt]
@@ -175,7 +179,7 @@ def line_spans(lines: list[dict], ref_line_of: list[int], words: list[dict],
     return spans
 
 
-def rms_envelope(y: np.ndarray, sr: int, hop: float = 0.01, win: float = 0.03) -> np.ndarray:
+def rms_envelope(y: np.ndarray, sr: int, hop: float = 0.01, win: float = ENV_WIN) -> np.ndarray:
     h, n = int(sr * hop), int(sr * win)
     if len(y) < n:
         return np.zeros(1)
@@ -191,7 +195,7 @@ def quietest(env: np.ndarray, hop: float, t0: float, t1: float) -> float:
     if i1 - i0 < 2:
         return round(max(0.0, (t0 + t1) / 2), 3)
     k = i0 + int(np.argmin(env[i0:i1]))
-    return round(k * hop + 0.015, 3)
+    return round(k * hop + HALF_WIN, 3)
 
 
 def boundary(env, hop, end_a: float, start_b: float) -> float:

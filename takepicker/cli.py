@@ -3,11 +3,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from . import analyse, media, render, server
 
 DEFAULT_HOME = Path.home() / "Movies" / "Take Picker"
+
+
+def _safe_name(raw: str) -> str:
+    cleaned = re.sub(r"\s+", " ", re.sub(r'[\\/:"*?<>|]+', " ", raw)).strip().lstrip(".")
+    return cleaned or "Takes"
 
 
 def main(argv=None) -> None:
@@ -37,14 +43,15 @@ def main(argv=None) -> None:
         if args.lyrics:
             proj = json.loads((project_dir / "project.json").read_text())
             files = [Path(t["file"]) for t in proj["takes"]]
-            analyse.analyse(files, project_dir, proj["name"], args.lyrics.read_text(),
-                            args.model, args.language)
+            analyse.analyse(files, project_dir, proj["name"],
+                            args.lyrics.expanduser().read_text(), args.model, args.language)
     else:
         files = analyse.collect_videos(args.inputs)
         if not files:
             raise SystemExit(f"No videos found in {first}")
-        name = args.name or (first.name if first.is_dir() else files[0].parent.name if files else "Takes")
-        project_dir = (args.home / name).resolve()
+        raw_name = args.name or (first.name if first.is_dir() else files[0].parent.name if files else "Takes")
+        name = _safe_name(raw_name)
+        project_dir = (args.home.expanduser() / name).resolve()
         lyrics = args.lyrics.expanduser().read_text() if args.lyrics else None
         print(f"Project: {project_dir}")
         analyse.analyse(files, project_dir, name, lyrics, args.model, args.language)

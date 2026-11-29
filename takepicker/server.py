@@ -16,6 +16,7 @@ from urllib.parse import unquote, urlparse
 from . import render
 
 STATIC = Path(__file__).parent / "static"
+MAX_POST_BYTES = 1 << 20
 
 
 def reveal(path: Path) -> None:
@@ -35,23 +36,31 @@ class State:
         self.lock = threading.Lock()
         self.status = {"state": "idle"}
 
+    def get_status(self) -> dict:
+        with self.lock:
+            return dict(self.status)
+
     def project(self) -> dict:
         return json.loads((self.dir / "project.json").read_text())
 
     def picks(self) -> list:
-        return json.loads((self.dir / "picks.json").read_text())["picks"]
+        with self.lock:
+            return json.loads((self.dir / "picks.json").read_text())["picks"]
 
     def save_picks(self, picks: list) -> None:
+        if not isinstance(picks, list):
+            raise ValueError("picks must be a list")
         proj = self.project()
         if len(picks) != len(proj["segments"]):
             raise ValueError("wrong number of picks")
         for p, seg in zip(picks, proj["segments"]):
-            if p is not None and (not isinstance(p, int) or not 0 <= p < len(seg["cells"])
-                                  or seg["cells"][p] is None):
+            if p is not None and (isinstance(p, bool) or not isinstance(p, int)
+                                  or not 0 <= p < len(seg["cells"]) or seg["cells"][p] is None):
                 raise ValueError("pick refers to a take that cannot be used there")
-        tmp = self.dir / "picks.json.tmp"
-        tmp.write_text(json.dumps({"signature": proj["signature"], "picks": picks}))
-        tmp.replace(self.dir / "picks.json")
+        with self.lock:
+            tmp = self.dir / "picks.json.tmp"
+            tmp.write_text(json.dumps({"signature": proj["signature"], "picks": picks}))
+            tmp.replace(self.dir / "picks.json")
 
     def start_render(self) -> bool:
         with self.lock:
@@ -60,16 +69,19 @@ class State:
             self.status = {"state": "rendering", "progress": 0.0, "message": "Starting"}
 
         def progress(frac, msg):
-            self.status = {"state": "rendering", "progress": round(frac, 3), "message": msg}
+            with self.lock:
+                self.status = {"state": "rendering", "progress": round(frac, 3), "message": msg}
 
         def work():
             t0 = time.time()
             try:
                 out = render.render(self.dir, self.project(), self.picks(), progress)
-                self.status = {"state": "done", "output": out.name,
-                               "seconds": round(time.time() - t0)}
+                with self.lock:
+                    self.status = {"state": "done", "output": out.name,
+                                   "seconds": round(time.time() - t0)}
             except Exception as e:  # report to the page rather than die silently
-                self.status = {"state": "error", "message": str(e)[-1500:]}
+                with self.lock:
+                    self.status = {"state": "error", "message": str(e)[-1500:]}
 
         threading.Thread(target=work, daemon=True).start()
         return True
@@ -106,12 +118,14 @@ def make_handler(state: State, port: int):
             if path == "/":
                 return self._file(STATIC / "index.html", "text/html; charset=utf-8")
             if path == "/api/project":
-                return self._json({"project": state.project(), "picks": state.picks()})
+                return self._json({"project": state.project(), "picks": state.picks(),
+                                   "platform": platform.system()})
             if path == "/api/status":
-                return self._json(state.status)
+                return self._json(state.get_status())
             if path.startswith("/media/"):
                 f = (state.dir / path[len("/media/"):]).resolve()
-                if state.dir in f.parents and f.is_file():
+                allowed_dirs = (state.dir, state.dir / "proxies")
+                if f.parent in allowed_dirs and f.suffix.lower() == ".mp4" and f.is_file():
                     return self._file(f)
             self.send_error(404)
 
@@ -121,9 +135,13 @@ def make_handler(state: State, port: int):
             if self.headers.get("X-Take-Picker") != "1":
                 return self.send_error(403)
             path = urlparse(self.path).path
-            length = int(self.headers.get("Content-Length") or 0)
-            data = json.loads(self.rfile.read(length) or b"{}")
             try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0 or length > MAX_POST_BYTES:
+                    raise ValueError("request body too large")
+                data = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(data, dict):
+                    raise ValueError("request body must be a JSON object")
                 if path == "/api/picks":
                     state.save_picks(data["picks"])
                     return self._json({"ok": True})
@@ -133,11 +151,11 @@ def make_handler(state: State, port: int):
                     started = state.start_render()
                     return self._json({"ok": started}, 200 if started else 409)
                 if path == "/api/reveal":
-                    out = state.status.get("output")
+                    out = state.get_status().get("output")
                     if out and (state.dir / out).is_file():
                         reveal(state.dir / out)
                     return self._json({"ok": True})
-            except (ValueError, KeyError, TypeError) as e:
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
             self.send_error(404)
 

@@ -117,16 +117,26 @@ async function api(path, body) {
     headers: { "Content-Type": "application/json", "X-Take-Picker": "1" },
   };
   const r = await fetch(path, opts);
-  return r.json();
+  let data = null;
+  try { data = await r.json(); } catch {}
+  if (!r.ok) {
+    throw new Error((data && data.error) || `HTTP ${r.status}`);
+  }
+  return data;
 }
 
 const segs = () => S.p.segments;
 const cellOf = (i, t) => (t == null ? null : segs()[i].cells[t]);
-const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const fmt = (s) => {
+  const r = Math.max(0, Math.round(s));
+  return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`;
+};
 
 async function init() {
   const d = await api("/api/project");
   S.p = d.project; S.picks = d.picks;
+  if (d.platform === "Windows") $("#reveal").textContent = "Show in Explorer";
+  else if (d.platform && d.platform !== "Darwin") $("#reveal").textContent = "Open folder";
   const nLines = segs().filter((s) => s.kind === "line").length;
   document.title = `Take Picker: ${S.p.name}`;
   $("#name").textContent = S.p.name;
@@ -150,8 +160,9 @@ function buildLegend() {
   const ref = S.p.reference;
   $("#legend").innerHTML = S.p.takes.map((t, i) => {
     const off = t.key_offset;
+    const unit = Math.abs(off).toFixed(1) === "1.0" ? "semitone" : "semitones";
     const warn = i !== ref && Math.abs(off) >= 0.4
-      ? ` <span class="warn" title="Joins between these takes may jump in pitch">${off > 0 ? "+" : ""}${off.toFixed(1)} semitone vs Take ${ref + 1}</span>` : "";
+      ? ` <span class="warn" title="Joins between these takes may jump in pitch">${off > 0 ? "+" : ""}${off.toFixed(1)} ${unit} vs Take ${ref + 1}</span>` : "";
     return `<span class="chip"><span class="dot" style="background:${COLORS[i]}"></span><b>${t.label}</b><span class="file">${esc(t.name)}</span>${warn}</span>`;
   }).join("");
 }
@@ -227,12 +238,22 @@ function select(i, scroll = true) {
   $("#now").textContent = segs()[i].text + (t != null ? `  (Take ${t + 1})` : "  (cut)");
 }
 
+async function savePicksNow() {
+  clearTimeout(S.saveTimer);
+  try {
+    await api("/api/picks", { picks: S.picks });
+  } catch (e) {
+    setStatus(`Could not save picks (${e.message || "server stopped"})`, true);
+  }
+}
+
 function pick(i, t, preview = true) {
   if (t !== null && !cellOf(i, t)) return;
   S.picks[i] = t;
   refresh(); select(i, false);
+  if (S.output) setStatus("Picks changed since last render");
   clearTimeout(S.saveTimer);
-  S.saveTimer = setTimeout(() => api("/api/picks", { picks: S.picks }), 300);
+  S.saveTimer = setTimeout(savePicksNow, 300);
   if (preview && t !== null) previewLine(i);
 }
 
@@ -252,9 +273,19 @@ function stop() {
 function seekTo(v, t) {
   return new Promise((res) => {
     if (Math.abs(v.currentTime - t) < 0.01) return res();
-    const done = () => { v.removeEventListener("seeked", done); res(); };
-    v.addEventListener("seeked", done);
-    v.currentTime = t;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      v.removeEventListener("seeked", finish);
+      v.removeEventListener("error", finish);
+      res();
+    };
+    const timer = setTimeout(finish, 1500);
+    v.addEventListener("seeked", finish);
+    v.addEventListener("error", finish);
+    try { v.currentTime = t; } catch { finish(); }
   });
 }
 
@@ -319,6 +350,7 @@ function stepTake(dir) {
   const cells = segs()[S.cur].cells;
   const opts = cells.map((c, t) => (c ? t : null)).filter((t) => t !== null);
   if (segs()[S.cur].kind !== "line") opts.push(null);
+  if (!opts.length) return;
   const at = opts.indexOf(S.picks[S.cur]);
   pick(S.cur, opts[(at + dir + opts.length) % opts.length]);
 }
@@ -353,16 +385,22 @@ document.addEventListener("keydown", (e) => {
 $("#play").onclick = playComp;
 $("#reset").onclick = () => {
   S.picks = S.p.suggested.slice(); refresh(); select(S.cur, false);
-  api("/api/picks", { picks: S.picks });
+  if (S.output) setStatus("Picks changed since last render");
+  savePicksNow();
 };
 
 $("#render").onclick = async () => {
   stop();
-  const r = await api("/api/render", { picks: S.picks });
-  if (!r.ok) setStatus(r.error || "A render is already running", true);
+  clearTimeout(S.saveTimer);
+  try {
+    const r = await api("/api/render", { picks: S.picks });
+    if (!r.ok) setStatus(r.error || "A render is already running", true);
+  } catch (e) {
+    setStatus(e.message || "Could not start render", true);
+  }
   checkStatus();
 };
-$("#reveal").onclick = () => api("/api/reveal", {});
+$("#reveal").onclick = () => api("/api/reveal", {}).catch(() => {});
 $("#watch").onclick = () => { if (S.output) window.open("/media/" + encodeURIComponent(S.output), "_blank"); };
 
 function setStatus(msg, err = false) {
@@ -406,8 +444,8 @@ document.addEventListener("mousemove", (e) => {
   if (c.heard) rows.push(`<span class="heard">Heard: "${esc(c.heard)}"</span>`);
   tip.innerHTML = rows.join("<br>");
   tip.style.display = "block";
-  const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
-  const y = Math.min(e.clientY + 14, window.innerHeight - tip.offsetHeight - 8);
+  const x = Math.max(8, Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8));
+  const y = Math.max(8, Math.min(e.clientY + 14, window.innerHeight - tip.offsetHeight - 8));
   tip.style.left = `${x}px`; tip.style.top = `${y}px`;
 });
 

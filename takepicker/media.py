@@ -46,16 +46,27 @@ def probe(path: Path) -> dict:
     for sd in v.get("side_data_list") or []:
         if "rotation" in sd:
             rot = int(round(float(sd["rotation"])))
-    rot = rot or int(v.get("tags", {}).get("rotate", 0) or 0)
+    rot = rot or int(round(float(v.get("tags", {}).get("rotate", 0) or 0)))
     if rot % 180:
         w, h = h, w
-    try:
-        fps = float(Fraction(v.get("avg_frame_rate") or v.get("r_frame_rate")))
-    except (ZeroDivisionError, ValueError):
-        fps = 30.0
+    fps = 0.0
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        raw = v.get(key)
+        if not raw:
+            continue
+        try:
+            val = float(Fraction(raw))
+        except (ZeroDivisionError, ValueError):
+            continue
+        if val > 0:
+            fps = val
+            break
+    dur = info.get("format", {}).get("duration") or v.get("duration") or a.get("duration")
+    if dur is None:
+        raise ValueError(f"could not read duration of {path.name}")
     trc = v.get("color_transfer", "")
     return {
-        "duration": float(info["format"]["duration"]),
+        "duration": float(dur),
         "width": w,
         "height": h,
         "fps": nearest_fps(fps if fps > 0 else 30.0),

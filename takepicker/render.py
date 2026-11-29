@@ -1,6 +1,7 @@
 """Render the picked comp from the original files, frame-accurate, with short audio crossfades."""
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import time
@@ -83,47 +84,50 @@ def render(project_dir: Path, project: dict, picks: list, progress=lambda f, m: 
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
 
-    if hdr:  # keep iPhone HDR as HDR rather than washing it out
-        # the encoder ignores -color_* output options, so the tags are set in the filter chain
-        pix = (f"p010le,setparams=color_primaries={ref['color_primaries'] or 'bt2020'}"
-               f":color_trc={ref['color_transfer']}:colorspace={ref['color_space'] or 'bt2020nc'}")
-        vcodec = ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-q:v", "70", "-tag:v", "hvc1"]
-    else:
-        pix = "yuv420p"
-        vcodec = ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-profile:v", "high"]
+    try:
+        if hdr:  # keep iPhone HDR as HDR rather than washing it out
+            # the encoder ignores -color_* output options, so the tags are set in the filter chain
+            pix = (f"p010le,setparams=color_primaries={ref['color_primaries'] or 'bt2020'}"
+                   f":color_trc={ref['color_transfer']}:colorspace={ref['color_space'] or 'bt2020nc'}")
+            vcodec = ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-q:v", "70", "-tag:v", "hvc1"]
+        else:
+            pix = "yuv420p"
+            vcodec = ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-profile:v", "high"]
 
-    xf = int(round(XFADE * AUDIO_SR))
-    audio, listing = [], []
-    for k, it in enumerate(items):
-        take = takes[it["take"]]
-        n = max(1, round((it["end"] - it["start"]) * fps))
-        dur = float(n / fps)
-        progress(0.9 * k / len(items), f"piece {k + 1} of {len(items)} (Take {it['take'] + 1})")
-        piece = work / f"v{k:03d}.mp4"
-        vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},"
-              f"setsar=1,tpad=stop_mode=clone:stop_duration=2,fps={ref['fps']},format={pix}")
-        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{it['start']:.4f}", "-i", take["file"],
-             "-map", "0:v:0", "-vf", vf, "-frames:v", str(n), "-an", *vcodec, piece])
-        samples = int(round(dur * AUDIO_SR)) + (xf if k < len(items) - 1 else 0)
-        audio.append(read_audio(take["file"], it["start"], samples, take["gain_db"]))
-        listing.append("file '" + str(piece).replace("'", "'\\''") + "'")
+        xf = int(round(XFADE * AUDIO_SR))
+        audio, listing = [], []
+        for k, it in enumerate(items):
+            take = takes[it["take"]]
+            n = max(1, round((it["end"] - it["start"]) * fps))
+            dur = float(n / fps)
+            progress(0.9 * k / len(items), f"piece {k + 1} of {len(items)} (Take {it['take'] + 1})")
+            piece = work / f"v{k:03d}.mp4"
+            vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},"
+                  f"setsar=1,tpad=stop_mode=clone:stop_duration=2,fps={ref['fps']},format={pix}")
+            run(["ffmpeg", "-v", "error", "-y", "-ss", f"{it['start']:.4f}", "-i", take["file"],
+                 "-map", "0:v:0", "-vf", vf, "-frames:v", str(n), "-an", *vcodec, piece])
+            samples = int(round(dur * AUDIO_SR)) + (xf if k < len(items) - 1 else 0)
+            audio.append(read_audio(take["file"], it["start"], samples, take["gain_db"]))
+            listing.append("file '" + str(piece).replace("'", "'\\''") + "'")
 
-    progress(0.92, "joining")
-    if len(audio) > 1 and min(len(a) for a in audio) <= 2 * xf:
-        raise ValueError("A picked piece is too short to join cleanly.")
-    mixed = join_audio(audio, xf)
-    raw = work / "audio.f32"
-    mixed.astype(np.float32).tofile(raw)
-    (work / "list.txt").write_text("\n".join(listing) + "\n")
+        progress(0.92, "joining")
+        if len(audio) > 1 and min(len(a) for a in audio) <= 2 * xf:
+            raise ValueError("A picked piece is too short to join cleanly.")
+        mixed = join_audio(audio, xf)
+        raw = work / "audio.f32"
+        mixed.astype(np.float32).tofile(raw)
+        (work / "list.txt").write_text("\n".join(listing) + "\n")
 
-    stamp = time.strftime("%Y-%m-%d %H%M")
-    out = project_dir / f"{project['name']} comp {stamp}.mp4"
-    if out.exists():
-        out = project_dir / f"{project['name']} comp {time.strftime('%Y-%m-%d %H%M%S')}.mp4"
-    run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", work / "list.txt",
-         "-f", "f32le", "-ar", str(AUDIO_SR), "-ac", "2", "-i", raw,
-         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if hdr else []),
-         "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", out])
-    shutil.rmtree(work, ignore_errors=True)
+        safe_proj = re.sub(r"\s+", " ", re.sub(r'[\\/:"*?<>|]+', " ", project["name"])).strip().lstrip(".") or "Takes"
+        stamp = time.strftime("%Y-%m-%d %H%M")
+        out = project_dir / f"{safe_proj} comp {stamp}.mp4"
+        if out.exists():
+            out = project_dir / f"{safe_proj} comp {time.strftime('%Y-%m-%d %H%M%S')}.mp4"
+        run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", work / "list.txt",
+             "-f", "f32le", "-ar", str(AUDIO_SR), "-ac", "2", "-i", raw,
+             "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if hdr else []),
+             "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", out])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
     return out

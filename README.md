@@ -16,6 +16,12 @@ You need Python 3.11 or later and ffmpeg. On a Mac with [Homebrew](https://brew.
 
 ```bash
 brew install ffmpeg pipx
+pipx ensurepath
+```
+
+Open a new terminal window so `take-picker` is on your `PATH`, then install it:
+
+```bash
 pipx install git+https://github.com/glorious-works/take-picker
 ```
 
@@ -31,7 +37,7 @@ take-picker
 
 or give the folder: `take-picker ~/Movies/"Song takes"`. It works through each take, then opens the picker. **Render video** saves the result to `~/Movies/Take Picker/<folder name>/` (change it with `--home`).
 
-If you have the lyrics, they make the line-up much more reliable, especially over a backing track. Put one sung line per line in a text file (labels such as `[Chorus]` and blank lines are ignored) and add `--lyrics lyrics.txt`. To reopen a project later, run `take-picker` inside its folder in `~/Movies/Take Picker/`. `--render` renders the saved picks without opening the page, and `take-picker --help` lists the rest.
+If you have the lyrics, they make the line-up much more reliable, especially over a backing track. Put one sung line per line in a text file (labels such as `[Chorus]`, lines wrapped in `(parentheses)` and blank lines are ignored) and add `--lyrics lyrics.txt`. To reopen a project later, run `take-picker` inside its folder in `~/Movies/Take Picker/`. `--render` renders the saved picks without opening the page, and `take-picker --help` lists the rest.
 
 ## What the score means
 

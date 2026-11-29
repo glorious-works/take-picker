@@ -58,26 +58,35 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         raise SystemExit("Need at least two takes to compare.")
     if len(files) > 8:
         raise SystemExit("Up to 8 takes at a time, please.")
+    lyric_lines = align.lines_from_lyrics(lyrics) if lyrics else None
+    if lyrics and not lyric_lines:
+        raise SystemExit("The lyrics file has no lines in it.")
+
     cache = project_dir / "cache"
     proxies = project_dir / "proxies"
     cache.mkdir(parents=True, exist_ok=True)
     proxies.mkdir(exist_ok=True)
 
-    prompt = re.sub(r"\s+", " ", lyrics)[:600] if lyrics else None
+    prompt = re.sub(r"\s+", " ", " ".join(ln["text"] for ln in lyric_lines))[:600] if lyric_lines else None
     prompt_key = hashlib.sha1((prompt or "").encode()).hexdigest()[:8]
+    model_key = re.sub(r"[^A-Za-z0-9._-]+", "_", model)
 
     takes = []
     for k, f in enumerate(files):
         key = file_key(f)
         log(f"[{k + 1}/{len(files)}] {f.name}")
-        info = media.probe(f)
+        try:
+            info = media.probe(f)
+        except ValueError as e:
+            log(f"    skipping ({e})")
+            continue
         proxy = proxies / f"{key}.mp4"
         if not proxy.exists():
             log("    making a preview copy")
             media.make_proxy(f, proxy, info)
         y = media.load_audio(f, score.SR)
 
-        tfile = cache / f"{key}-words2-{model}-{language or 'auto'}-{prompt_key}.json"
+        tfile = cache / f"{key}-words2-{model_key}-{language or 'auto'}-{prompt_key}.json"
         cached = _json_load(tfile)
         if cached is None:
             log(f"    transcribing ({model})")
@@ -101,22 +110,26 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
             np.save(sfile, score.lap_sharpness(frames))
 
         midi_raw = score.to_midi(pz["f0"], pz["prob"])
+        midi_s = score.smooth(midi_raw)
         env = align.rms_envelope(y, score.SR, ENV_HOP)
         takes.append({
             "file": str(f), "name": f.name, "key": key, "info": info,
             "proxy": f"proxies/{proxy.name}", "y": y,
             "words": align.refine_words(cached["words"], env, ENV_HOP),
-            "midi_raw": midi_raw, "midi_s": score.smooth(midi_raw),
-            "tune": score.tuning_offset(score.smooth(midi_raw)),
+            "midi_raw": midi_raw, "midi_s": midi_s,
+            "tune": score.tuning_offset(midi_s),
             "sharp": np.load(sfile), "env": env,
         })
 
+    if len(takes) < 2:
+        raise SystemExit("Need at least two takes with both video and audio to compare.")
+    if len({tk["info"]["hdr"] for tk in takes}) > 1:
+        log("Note: mixing HDR and SDR takes; colours may not match across cuts")
+
     log("Lining up the takes")
     toks = [[align.norm(w["w"]) for w in t["words"] if align.norm(w["w"])] for t in takes]
-    if lyrics:
-        lines = align.lines_from_lyrics(lyrics)
-        if not lines:
-            raise SystemExit("The lyrics file has no lines in it.")
+    if lyric_lines is not None:
+        lines = [dict(ln) for ln in lyric_lines]
         reference = None
     else:
         def closeness(i):
@@ -141,6 +154,9 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         a, b = (lines[j], lines[i]) if j < i else (lines[i], lines[j])
         lines[min(i, j)] = {"text": f"{a['text']} / {b['text']}", "tokens": a["tokens"] + b["tokens"]}
         del lines[max(i, j)]
+
+    if not any(any(s and s["available"] for s in sp) for sp in spans):
+        raise SystemExit("None of the takes matched the lyrics. Check the lyrics file or try without --lyrics.")
 
     if reference is None:
         reference = max(range(len(takes)),
