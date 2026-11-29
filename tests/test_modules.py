@@ -266,3 +266,23 @@ def test_server_picks_validation_and_range_requests(live_server):
     assert resp_hdrs["Content-Range"] == "bytes 2-5/10"
     st, _, _ = _req(port, "GET", "/media/proxies/a.mp4", headers={"Range": "bytes=50-60"})
     assert st == 416
+
+
+def test_second_render_while_one_runs_says_why(live_server, monkeypatch):
+    port, _ = live_server
+    hdr = {"X-Take-Picker": "1"}
+    release = threading.Event()
+
+    def slow_render(*args, **kwargs):
+        release.wait(5)
+        raise RuntimeError("stopped by the test")
+
+    monkeypatch.setattr(server.render, "render", slow_render)
+    try:
+        st, _, _ = _req(port, "POST", "/api/render", body=b"{}", headers=hdr)
+        assert st == 200
+        st, _, data = _req(port, "POST", "/api/render", body=b"{}", headers=hdr)
+        assert st == 409
+        assert json.loads(data) == {"ok": False, "error": "A render is already running"}
+    finally:
+        release.set()

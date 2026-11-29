@@ -149,7 +149,9 @@ def make_handler(state: State, port: int):
                     if "picks" in data:
                         state.save_picks(data["picks"])
                     started = state.start_render()
-                    return self._json({"ok": started}, 200 if started else 409)
+                    if not started:   # the page shows this text, not just the status code
+                        return self._json({"ok": False, "error": "A render is already running"}, 409)
+                    return self._json({"ok": True})
                 if path == "/api/reveal":
                     out = state.get_status().get("output")
                     if out and (state.dir / out).is_file():
