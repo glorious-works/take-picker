@@ -22,11 +22,11 @@ A local command-line tool that takes several videos of the same song, lines up e
 - Timing comes from the reference take (most like the others, or best-matching the lyrics): its frame rate and size set the output, capped at 1920 on the long side.
 - The POST endpoints need the `X-Take-Picker: 1` header and a 127.0.0.1/localhost Host header, so other web pages cannot drive the picker.
 - `.env.example` exists for the convention only: the tool reads no environment variables.
-- **This is a public Glorious Works repo.** Commits are authored as `Glorious Works <hello@glorious.works>`, set in this repo's git config; keep it. Merge PRs locally (`git merge --ff-only` on `main`, then push), never with GitHub's merge button or `gh pr merge`, which author the commit as whoever merges, and never enable auto-merge. Nothing personal goes in code, docs, fixtures or history: no real people's names beyond the maintainer's, no real recordings, no song lyrics (the test takes are synthetic and their lyrics were written for them).
+- **This is a public Glorious Works repo.** Commits are authored as `Glorious Works <hello@glorious.works>`, set in this repo's git config; keep it. Merge PRs locally (`git merge --ff-only` on `main`, then push), never with GitHub's merge button or `gh pr merge`, which author the commit as whoever merges, and never enable auto-merge. `main` has a ruleset: the `check` job must pass on a commit before it can reach `main`, and force-pushes and deletion are blocked. Work on a branch, open a PR so CI runs, then fast-forward `main` to it locally and push. Nothing personal goes in code, docs, fixtures or history: no real people's names beyond the maintainer's, no real recordings, no song lyrics (the test takes are synthetic and their lyrics were written for them).
 - The README ends "Made with AI: colophon", and the site's colophon names Take Picker in its disclosure. Keep both.
 
 ## Verify
-Run these before committing; they must pass on `main`.
+Run these before committing; CI (`.github/workflows/ci.yml`, job `check`, on Ubuntu) runs the same tests plus an installed-package check, and they must pass on `main`.
 ```bash
 .venv/bin/python -m pytest -q
 ```

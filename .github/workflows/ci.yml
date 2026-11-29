@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The main-branch ruleset requires this job by name. Keep it "check".
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # A real (not editable) install, so the packaging is tested as people get it.
+      - run: pip install '.[dev]'
+      - run: python -m pytest -q
+      - name: The installed command runs and the picker page is packaged
+        working-directory: ${{ runner.temp }}
+        run: |
+          take-picker --help > /dev/null
+          python -I -c "import takepicker, pathlib; p = pathlib.Path(takepicker.__file__).parent / 'static' / 'index.html'; assert p.is_file() and 'site-packages' in str(p), p"
