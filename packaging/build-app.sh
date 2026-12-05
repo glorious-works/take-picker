@@ -37,6 +37,9 @@ rm -rf "$VENV"
 "$VENV/bin/pip" install -q "$ROOT[app]" "pyinstaller>=6.10"
 # Fails if PyAV is not the version SOURCES.txt names; fetches its sources and licence texts
 "$VENV/bin/python" "$ROOT/packaging/pyav_sources.py"
+# Fails if soundfile, its libsndfile or soxr is not what SOURCES.txt names; fetches the sources
+# of their LGPL code to build/audio-sources, and libsndfile's licence texts
+"$VENV/bin/python" "$ROOT/packaging/audio_sources.py"
 
 rm -rf "$DIST/Take Picker" "$DIST/Take Picker.app"
 "$VENV/bin/pyinstaller" --noconfirm --clean --log-level WARN \

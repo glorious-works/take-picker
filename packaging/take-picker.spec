@@ -9,6 +9,7 @@ from PyInstaller.utils.hooks import collect_data_files
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 FF = os.path.join(ROOT, "build", "ffmpeg")
 PYAV_LICENCES = os.path.join(ROOT, "build", "pyav-licences")   # from packaging/pyav_sources.py
+LIBSNDFILE_LICENCES = os.path.join(ROOT, "build", "libsndfile-licences")   # from audio_sources.py
 SOURCES = os.path.join(ROOT, "packaging", "SOURCES.txt")
 with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
     VERSION = tomllib.load(fh)["project"]["version"]
@@ -16,7 +17,9 @@ with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
 licences = [(os.path.join(ROOT, "LICENSE"), "licences/Take Picker")] + [
     (os.path.join(FF, name), "licences/ffmpeg")
     for name in ("FFmpeg-COPYING.GPLv2", "FFmpeg-LICENSE.md", "x264-COPYING", "ffmpeg-buildconf.txt")
-] + [(SOURCES, "licences/ffmpeg"), (PYAV_LICENCES, "licences/PyAV"), (SOURCES, "licences/PyAV")]
+] + [(SOURCES, "licences/ffmpeg"), (PYAV_LICENCES, "licences/PyAV"), (SOURCES, "licences/PyAV"),
+      (LIBSNDFILE_LICENCES, "licences/soundfile/libsndfile"), (SOURCES, "licences/soundfile"),
+      (SOURCES, "licences/soxr")]
 
 a = Analysis(
     [os.path.join(ROOT, "packaging", "launch.py")],
