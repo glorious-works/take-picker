@@ -74,4 +74,4 @@ packaging/build-app.sh                                      # dist/Take Picker.a
 
 How it works, and the traps, are in [AGENTS.md](AGENTS.md).
 
-Made with AI: [colophon](https://glorious.works/colophon/). Licensed under the [MIT licence](LICENSE). The Mac app also carries ffmpeg, x264 and x265, which are licensed under the GPL, and FFmpeg's libraries and LAME, under the LGPL, through PyAV, and Python and the Python packages it is built from, each under its own licence; see `Contents/Resources/licences` inside the app, and the source archives attached to each release.
+Made with AI: [colophon](https://glorious.works/colophon/). Licensed under the [MIT licence](LICENSE). The Mac app also carries ffmpeg, x264 and x265, which are licensed under the GPL, and FFmpeg's libraries and LAME, under the LGPL, through PyAV, and Python, the Python packages it is built from and the Rust crates compiled into them, each under its own licence; see `Contents/Resources/licences` inside the app, and the source archives attached to each release.
