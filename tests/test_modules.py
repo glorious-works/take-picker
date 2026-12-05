@@ -1,12 +1,12 @@
 import http.client
 import json
+import os
 import threading
-from http.server import ThreadingHTTPServer
 
 import numpy as np
 import pytest
 
-from takepicker import analyse, cli, media, render, score, server
+from takepicker import analyse, app, cli, media, render, score, server
 
 
 # --- score.py ---
@@ -138,7 +138,7 @@ def test_analyse_skips_no_audio_and_strips_section_tags_from_prompt(monkeypatch,
 
     prompts_seen = []
 
-    def fake_transcribe(y, model, language, prompt):
+    def fake_transcribe(y, model, language, prompt, log=print):
         prompts_seen.append(prompt)
         return [
             {"w": "hello", "start": 0.5, "end": 0.9, "p": 0.9, "seg": 0},
@@ -154,11 +154,15 @@ def test_analyse_skips_no_audio_and_strips_section_tags_from_prompt(monkeypatch,
     monkeypatch.setattr(analyse, "transcribe", fake_transcribe)
 
     proj_dir = tmp_path / "proj"
+    fracs = []
     proj = analyse.analyse([t1, silent, t2], proj_dir, "Test",
-                           "[Verse 1]\nHello world\n", "org/custom-model", "en", log=lambda *a: None)
+                           "[Verse 1]\nHello world\n", "org/custom-model", "en", log=lambda *a: None,
+                           progress=lambda f, m: fracs.append(f))
     assert len(proj["takes"]) == 2
     assert prompts_seen == ["Hello world", "Hello world"]
     assert any(p.name.endswith(".json") for p in (proj_dir / "cache").iterdir())
+    # Progress only moves forward, stays in range and finishes at 1, skipped take included.
+    assert fracs and fracs == sorted(fracs) and 0 <= fracs[0] and fracs[-1] == 1.0
 
 
 def test_analyse_errors_when_no_take_matches_lyrics(monkeypatch, tmp_path):
@@ -176,7 +180,7 @@ def test_analyse_errors_when_no_take_matches_lyrics(monkeypatch, tmp_path):
     monkeypatch.setattr(score, "pitch_track",
                         lambda y: (np.full(200, 440.0, dtype=np.float32), np.full(200, 0.9, dtype=np.float32)))
     monkeypatch.setattr(analyse, "transcribe",
-                        lambda y, m, l, pr: ([{"w": "banana", "start": 0.5, "end": 1.0, "p": 0.9, "seg": 0}], "en"))
+                        lambda y, m, l, pr, log=print: ([{"w": "banana", "start": 0.5, "end": 1.0, "p": 0.9, "seg": 0}], "en"))
 
     with pytest.raises(SystemExit, match="None of the takes matched the lyrics"):
         analyse.analyse([t1, t2], tmp_path / "proj", "Test", "totally different words\nanother line\n",
@@ -185,8 +189,7 @@ def test_analyse_errors_when_no_take_matches_lyrics(monkeypatch, tmp_path):
 
 # --- server.py ---
 
-@pytest.fixture
-def live_server(tmp_path):
+def _make_project(tmp_path):
     (tmp_path / "proxies").mkdir()
     (tmp_path / "cache").mkdir()
     (tmp_path / "proxies" / "a.mp4").write_bytes(b"0123456789")
@@ -203,15 +206,21 @@ def live_server(tmp_path):
     (tmp_path / "project.json").write_text(json.dumps(proj))
     (tmp_path / "picks.json").write_text(json.dumps({"signature": "abc123", "picks": [0]}))
 
-    state = server.State(tmp_path)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(state, 0))
-    port = httpd.server_address[1]
-    httpd.RequestHandlerClass = server.make_handler(state, port)
-    th = threading.Thread(target=httpd.serve_forever, daemon=True)
-    th.start()
-    yield port, tmp_path
+
+@pytest.fixture
+def live_httpd(tmp_path):
+    _make_project(tmp_path)
+    httpd, url = server.start(tmp_path, 0)
+    assert url == f"http://127.0.0.1:{httpd.server_address[1]}/"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield httpd
     httpd.shutdown()
     httpd.server_close()
+
+
+@pytest.fixture
+def live_server(live_httpd):
+    return live_httpd.server_address[1], live_httpd.state.dir
 
 
 def _req(port, method, path, body=None, headers=None):
@@ -268,6 +277,25 @@ def test_server_picks_validation_and_range_requests(live_server):
     assert st == 416
 
 
+def test_open_and_reveal_only_touch_the_rendered_output(live_httpd, monkeypatch):
+    port, state = live_httpd.server_address[1], live_httpd.state
+    opened, revealed = [], []
+    monkeypatch.setattr(server, "open_file", opened.append)
+    monkeypatch.setattr(server, "reveal", revealed.append)
+    hdr = {"X-Take-Picker": "1"}
+
+    st, _, _ = _req(port, "POST", "/api/open", body=b"{}")   # no header
+    assert st == 403
+    st, _, _ = _req(port, "POST", "/api/open", body=b"{}", headers=hdr)   # nothing rendered yet
+    assert st == 200 and opened == []
+
+    (state.dir / "Demo comp.mp4").write_bytes(b"mp4")
+    state.status = {"state": "done", "output": "Demo comp.mp4"}
+    _req(port, "POST", "/api/open", body=b"{}", headers=hdr)
+    _req(port, "POST", "/api/reveal", body=b"{}", headers=hdr)
+    assert opened == [state.dir / "Demo comp.mp4"] and revealed == [state.dir / "Demo comp.mp4"]
+
+
 def test_second_render_while_one_runs_says_why(live_server, monkeypatch):
     port, _ = live_server
     hdr = {"X-Take-Picker": "1"}
@@ -286,3 +314,38 @@ def test_second_render_while_one_runs_says_why(live_server, monkeypatch):
         assert json.loads(data) == {"ok": False, "error": "A render is already running"}
     finally:
         release.set()
+
+
+# --- app.py (the parts that need no window) ---
+
+def test_recent_projects_newest_first_and_skips_broken(tmp_path):
+    assert app.recent_projects(tmp_path / "missing") == []
+    for i, name in enumerate(["Old", "New"]):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "project.json").write_text(json.dumps({
+            "name": name, "takes": [{}, {}],
+            "segments": [{"kind": "intro"}, {"kind": "line"}, {"kind": "line"}]}))
+        os.utime(d / "project.json", (1000 + i, 1000 + i))
+    (tmp_path / "Broken").mkdir()
+    (tmp_path / "Broken" / "project.json").write_text("{not json")
+    got = app.recent_projects(tmp_path)
+    assert [p["name"] for p in got] == ["New", "Old"]
+    assert got[0]["takes"] == 2 and got[0]["lines"] == 2
+
+
+def test_describe_folder(tmp_path):
+    (tmp_path / "b.mov").write_bytes(b"x")
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("x")
+    d = app.describe_folder(str(tmp_path))
+    assert d["videos"] == ["a.mp4", "b.mov"] and not d["project"] and "error" not in d
+
+    one = tmp_path / "one"
+    one.mkdir()
+    (one / "a.mp4").write_bytes(b"x")
+    assert "at least two" in app.describe_folder(str(one))["error"]
+
+    (tmp_path / "project.json").write_text("{}")
+    assert app.describe_folder(str(tmp_path))["project"] is True
+    assert "error" in app.describe_folder(str(tmp_path / "a.mp4"))

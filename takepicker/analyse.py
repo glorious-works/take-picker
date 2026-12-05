@@ -16,6 +16,10 @@ from .transcribe import transcribe
 
 ENV_HOP = 0.01
 SHARP_FPS = 2.0
+# Progress: the takes share the first 92%, lining up and scoring the rest. Within a take,
+# how far through it is once each stage is done (transcription is the bulk of the time).
+TAKES_SHARE = 0.92
+STAGE_DONE = {"start": 0.0, "proxy": 0.10, "words": 0.75, "pitch": 0.92}
 
 
 def natural_key(p: Path):
@@ -53,7 +57,8 @@ def _json_load(p: Path):
 
 
 def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
-            model: str, language: str | None, log=print) -> dict:
+            model: str, language: str | None, log=print, progress=None) -> dict:
+    """progress, if given, is called as progress(fraction, message), like render.render's."""
     if len(files) < 2:
         raise SystemExit("Need at least two takes to compare.")
     if len(files) > 8:
@@ -71,10 +76,19 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
     prompt_key = hashlib.sha1((prompt or "").encode()).hexdigest()[:8]
     model_key = re.sub(r"[^A-Za-z0-9._-]+", "_", model)
 
+    def report(frac: float, msg: str) -> None:
+        if progress:
+            progress(round(frac, 3), msg)
+
+    def at(k: int, stage: str, doing: str) -> None:
+        report(TAKES_SHARE * (k + STAGE_DONE[stage]) / len(files),
+               f"Take {k + 1} of {len(files)}: {doing}")
+
     takes = []
     for k, f in enumerate(files):
         key = file_key(f)
         log(f"[{k + 1}/{len(files)}] {f.name}")
+        at(k, "start", f.name)
         try:
             info = media.probe(f)
         except ValueError as e:
@@ -83,6 +97,7 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         proxy = proxies / f"{key}.mp4"
         if not proxy.exists():
             log("    making a preview copy")
+            at(k, "start", "making a preview copy")
             media.make_proxy(f, proxy, info)
         y = media.load_audio(f, score.SR)
 
@@ -90,8 +105,9 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         cached = _json_load(tfile)
         if cached is None:
             log(f"    transcribing ({model})")
+            at(k, "proxy", "listening for the words")
             t0 = time.time()
-            words, lang = transcribe(y, model, language, prompt)
+            words, lang = transcribe(y, model, language, prompt, log=log)
             cached = {"words": words, "language": lang}
             tfile.write_text(json.dumps(cached))
             log(f"    {len(words)} words, {time.time() - t0:.0f}s")
@@ -99,6 +115,7 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         pfile = cache / f"{key}-pitch.npz"
         if not pfile.exists():
             log("    tracking pitch")
+            at(k, "words", "following the pitch")
             f0, prob = score.pitch_track(y)
             np.savez_compressed(pfile, f0=f0, prob=prob)
         pz = np.load(pfile)
@@ -106,6 +123,7 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         sfile = cache / f"{key}-sharp.npy"
         if not sfile.exists():
             log("    measuring sharpness")
+            at(k, "pitch", "checking the picture is sharp")
             frames = media.gray_frames(f, info["width"], info["height"], SHARP_FPS)
             np.save(sfile, score.lap_sharpness(frames))
 
@@ -127,6 +145,7 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
         log("Note: mixing HDR and SDR takes; colours may not match across cuts")
 
     log("Lining up the takes")
+    report(TAKES_SHARE, "Lining up the takes")
     toks = [[align.norm(w["w"]) for w in t["words"] if align.norm(w["w"])] for t in takes]
     if lyric_lines is not None:
         lines = [dict(ln) for ln in lyric_lines]
@@ -166,6 +185,7 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
             for t, tk in enumerate(takes)]
 
     log("Scoring every line")
+    report(0.96, "Scoring every line")
     metrics = [[None] * len(takes) for _ in lines]
     for i in range(len(lines)):
         for t, tk in enumerate(takes):
@@ -265,4 +285,5 @@ def analyse(files: list[Path], project_dir: Path, name: str, lyrics: str | None,
     if not old or old.get("signature") != sig:
         picks_file.write_text(json.dumps({"signature": sig, "picks": suggested}))
     log(f"{len(lines)} lines across {len(takes)} takes")
+    report(1.0, f"{len(lines)} lines across {len(takes)} takes")
     return project

@@ -79,6 +79,7 @@ td.cell:last-child { border-radius: 0 8px 8px 0; padding-right: 6px; }
 </head>
 <body>
 <header>
+  <button id="projects" hidden title="Back to your projects">&larr; Projects</button>
   <h1><span id="name">Take Picker</span><small id="meta"></small></h1>
   <button id="play" class="primary" title="Play the comp from the selected line (Enter)">&#9654; Play comp</button>
   <button id="reset" title="Go back to the suggested picks">Reset to suggested</button>
@@ -401,7 +402,19 @@ $("#render").onclick = async () => {
   checkStatus();
 };
 $("#reveal").onclick = () => api("/api/reveal", {}).catch(() => {});
-$("#watch").onclick = () => { if (S.output) window.open("/media/" + encodeURIComponent(S.output), "_blank"); };
+$("#watch").onclick = () => {
+  if (!S.output) return;
+  if (window.pywebview) api("/api/open", {}).catch(() => {});   // the Mac app: QuickTime Player
+  else window.open("/media/" + encodeURIComponent(S.output), "_blank");
+};
+
+// Inside the Mac app (pywebview) there is a way back to the start page.
+function appMode() {
+  $("#projects").hidden = false;
+  $("#projects").onclick = () => window.pywebview.api.back_to_projects();
+}
+if (window.pywebview) appMode();
+else window.addEventListener("pywebviewready", appMode);
 
 function setStatus(msg, err = false) {
   const el = $("#status"); el.textContent = msg; el.classList.toggle("err", err); el.title = msg;

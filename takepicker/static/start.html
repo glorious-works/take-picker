@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Take Picker</title>
+<style>
+:root {
+  --bg: #14151a; --panel: #1d1f26; --raise: #262932; --line: #2c2f39;
+  --text: #eceef3; --muted: #9298a7; --accent: #ffd166; --err: #ff8b7a;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; display: flex; flex-direction: column;
+  user-select: none; -webkit-user-select: none; cursor: default; }
+main { flex: 1; display: grid; grid-template-columns: 1fr 320px; gap: 28px; padding: 36px 40px; min-height: 0; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 700; letter-spacing: -.01em; }
+.lede { color: var(--muted); margin: 0 0 24px; line-height: 1.5; max-width: 560px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 14px; font: inherit; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: #4b505e; }
+button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 650; padding: 10px 20px; font-size: 15px; }
+button.primary:disabled { opacity: .35; cursor: default; }
+button.link { background: none; border: none; color: var(--muted); padding: 2px 4px; }
+button.link:hover { color: var(--text); }
+[hidden] { display: none !important; }
+
+#drop { border: 2px dashed #3a3e4a; border-radius: 18px; min-height: 280px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; padding: 32px; text-align: center;
+  transition: border-color .15s, background .15s, transform .15s; }
+#drop.over { border-color: var(--accent); background: rgba(255, 209, 102, .06); transform: scale(1.01); }
+#drop .big { font-size: 19px; font-weight: 650; }
+#drop .hint { color: var(--muted); }
+.reels { display: flex; gap: 8px; margin-bottom: 4px; }
+.reels span { width: 22px; height: 34px; border-radius: 6px; opacity: .9; transform: rotate(var(--r)); transition: transform .3s; }
+#drop.over .reels span { transform: rotate(0deg) translateY(-4px); }
+
+#picked { text-align: left; width: 100%; max-width: 560px; }
+#picked .folder { font-size: 18px; font-weight: 650; margin-bottom: 12px; display: flex; align-items: baseline; gap: 10px; }
+#picked .folder small { color: var(--muted); font-weight: 400; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: var(--panel); font-size: 12px;
+  animation: pop .25s both; }
+.chip .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.chip b { font-weight: 650; }
+.chip .file { color: var(--muted); }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.96); } }
+.err { color: var(--err); margin-top: 12px; line-height: 1.5; white-space: pre-wrap; }
+
+.row { display: flex; align-items: center; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+#lyricsName { color: var(--muted); }
+.go { margin-top: 26px; display: flex; align-items: center; gap: 14px; }
+.go .note { color: var(--muted); font-size: 12px; }
+
+#work { max-width: 640px; }
+#work .title { font-size: 19px; font-weight: 650; margin-bottom: 18px; }
+.track { height: 10px; background: var(--raise); border-radius: 999px; overflow: hidden; }
+.track i { display: block; height: 100%; width: 0; border-radius: 999px; transition: width .35s ease-out;
+  background: repeating-linear-gradient(-45deg, var(--accent) 0 12px, #ffdc8a 12px 24px); background-size: 34px 34px;
+  animation: slide 1s linear infinite; }
+@keyframes slide { to { background-position: 34px 0; } }
+.status { display: flex; justify-content: space-between; margin-top: 10px; color: var(--muted); }
+.status #msg { color: var(--text); }
+details { margin-top: 22px; color: var(--muted); }
+summary { cursor: pointer; font-size: 12px; }
+#log { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-height: 240px; overflow: auto;
+  background: var(--panel); border-radius: 8px; padding: 10px 12px; margin-top: 8px; user-select: text; -webkit-user-select: text; }
+
+aside { border-left: 1px solid var(--line); padding-left: 28px; overflow: auto; }
+.proj { display: block; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 8px; border-radius: 10px; }
+.proj .n { font-weight: 650; display: block; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; }
+.proj .m { color: var(--muted); font-size: 12px; }
+.empty { color: var(--muted); line-height: 1.5; }
+@media (max-width: 960px) { main { grid-template-columns: 1fr; } aside { border-left: 0; padding-left: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Take Picker</h1>
+    <p class="lede">Film the same song a few times, then keep the best version of every line. Take Picker finds each line in every take, scores it, and cuts your picks together from the original videos.</p>
+
+    <div id="choose">
+      <div id="drop">
+        <div id="empty">
+          <div class="reels" id="reels"></div>
+          <div class="big">Drop a folder of takes here</div>
+          <div class="hint">Two to eight videos of the same song</div>
+          <div class="row" style="justify-content:center"><button id="pick">Choose folder&hellip;</button></div>
+        </div>
+        <div id="picked" hidden>
+          <div class="folder"><span id="folderName"></span><small id="folderMeta"></small>
+            <button class="link" id="change">Change</button></div>
+          <div class="chips" id="chips"></div>
+          <div class="err" id="pickErr" hidden></div>
+        </div>
+      </div>
+      <div class="row">
+        <button id="lyrics">Add lyrics&hellip;</button>
+        <span id="lyricsName">Optional: a text file with one sung line per line makes the line-up more reliable.</span>
+        <button class="link" id="noLyrics" hidden>Remove</button>
+      </div>
+      <div class="go">
+        <button class="primary" id="start" disabled>Line them up</button>
+        <span class="note" id="startNote"></span>
+      </div>
+    </div>
+
+    <div id="work" hidden>
+      <div class="title" id="workTitle">Working</div>
+      <div class="track"><i id="bar"></i></div>
+      <div class="status"><span id="msg">Starting</span><span id="pct"></span></div>
+      <div class="err" id="workErr" hidden></div>
+      <div class="row" id="workBack" hidden><button id="again">Back</button></div>
+      <details><summary>Details</summary><div id="log"></div></details>
+    </div>
+  </section>
+
+  <aside>
+    <h2>Recent</h2>
+    <div id="recent"><div class="empty">Projects you make appear here.</div></div>
+  </aside>
+</main>
+
+<script>
+const COLORS = ["#ff7a59", "#3ec7c2", "#ffd166", "#8bd450", "#b48cff", "#ff6fb5", "#4cc3ff", "#ffa24c"];
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const api = () => window.pywebview && window.pywebview.api;
+const S = { sel: null, lyrics: null };
+
+$("#reels").innerHTML = COLORS.slice(0, 5).map((c, i) =>
+  `<span style="background:${c};--r:${(i - 2) * 7}deg"></span>`).join("");
+
+// Let the drop zone light up; the drop itself is handled in Python, which sees the full path.
+const drop = $("#drop");
+let depth = 0;
+drop.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; drop.classList.remove("over"); } });
+drop.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); depth = 0; drop.classList.remove("over"); });
+
+const TP = {
+  chosen(d) {
+    depth = 0; drop.classList.remove("over");
+    if (!d) return;
+    if (d.project) return TP.open(d.folder);
+    S.sel = d;
+    $("#empty").hidden = true; $("#picked").hidden = false;
+    $("#folderName").textContent = d.name;
+    $("#folderMeta").textContent = d.videos.length === 1 ? "1 video" : `${d.videos.length} videos`;
+    $("#chips").innerHTML = d.videos.slice(0, 8).map((v, i) =>
+      `<span class="chip" style="animation-delay:${i * 50}ms"><span class="dot" style="background:${COLORS[i]}"></span>` +
+      `<b>Take ${i + 1}</b><span class="file">${esc(v)}</span></span>`).join("");
+    $("#pickErr").hidden = !d.error; $("#pickErr").textContent = d.error || "";
+    $("#start").disabled = !!d.error;
+    $("#startNote").textContent = d.error ? "" : "About a minute or two per take";
+  },
+  progress({ phase, frac, msg }) {
+    $("#bar").style.width = `${Math.round(frac * 100)}%`;
+    $("#pct").textContent = `${Math.round(frac * 100)}%`;
+    if (msg) $("#msg").textContent = msg;
+    $("#workTitle").textContent = phase === "model" ? "Getting ready (first run only)"
+      : `Lining up ${S.sel ? S.sel.name : "the takes"}`;
+  },
+  log(line) {
+    const el = $("#log");
+    el.textContent += line + "\n";
+    el.scrollTop = el.scrollHeight;
+  },
+  failed(msg) {
+    $("#workErr").hidden = false; $("#workErr").textContent = msg;
+    $("#workBack").hidden = false;
+    $("#bar").style.animation = "none";
+    $("#msg").textContent = "Stopped";
+  },
+  open(dir) {
+    showWork("Opening");
+    api().open_project(dir);
+  },
+};
+
+function showWork(title) {
+  $("#choose").hidden = true; $("#work").hidden = false;
+  $("#workErr").hidden = true; $("#workBack").hidden = true;
+  $("#bar").style.width = "0"; $("#bar").style.animation = "";
+  $("#pct").textContent = ""; $("#msg").textContent = "Starting"; $("#log").textContent = "";
+  $("#workTitle").textContent = title;
+}
+
+$("#pick").onclick = $("#change").onclick = async () => TP.chosen(await api().choose_folder());
+$("#lyrics").onclick = async () => {
+  const f = await api().choose_lyrics();
+  if (!f) return;
+  S.lyrics = f;
+  $("#lyricsName").textContent = f.split("/").pop();
+  $("#noLyrics").hidden = false; $("#lyrics").textContent = "Change lyrics…";
+};
+$("#noLyrics").onclick = () => {
+  S.lyrics = null; $("#noLyrics").hidden = true; $("#lyrics").textContent = "Add lyrics…";
+  $("#lyricsName").textContent = "Optional: a text file with one sung line per line makes the line-up more reliable.";
+};
+$("#start").onclick = async () => {
+  if (!S.sel || S.sel.error) return;
+  showWork(`Lining up ${S.sel.name}`);
+  if (!(await api().start(S.sel.folder, S.lyrics))) TP.failed("Already working on another set of takes.");
+};
+$("#again").onclick = () => { $("#work").hidden = true; $("#choose").hidden = false; loadRecent(); };
+
+async function loadRecent() {
+  const list = await api().recent_projects();
+  if (!list.length) return;
+  $("#recent").innerHTML = list.map((p) => {
+    const when = new Date(p.when * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    return `<button class="proj" data-dir="${esc(p.dir)}"><span class="n">${esc(p.name)}</span>` +
+      `<span class="m">${p.takes} takes · ${p.lines} lines · ${when}</span></button>`;
+  }).join("");
+  document.querySelectorAll(".proj").forEach((b) => (b.onclick = () => TP.open(b.dataset.dir)));
+}
+
+if (api()) loadRecent();
+else window.addEventListener("pywebviewready", loadRecent);
+</script>
+</body>
+</html>

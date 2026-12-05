@@ -10,7 +10,8 @@ A local command-line tool that takes several videos of the same song, lines up e
 - `takepicker/align.py`: pure logic (lyric lines, word-to-line matching, cut points at the quietest moment of each gap, the switch-penalised best path). Unit-tested.
 - `takepicker/score.py`: per-line measurements and the 0-100 score; weights in `WEIGHTS`.
 - `takepicker/render.py`: frame-snapped pieces from the originals, equal-power 60 ms audio crossfades in numpy, concat and mux.
-- `takepicker/server.py` and `takepicker/static/index.html`: the picker (range-request video serving, picks autosave, render with progress).
+- `takepicker/server.py` and `takepicker/static/index.html`: the picker (range-request video serving, picks autosave, render with progress). `server.start()` binds without serving, for the app.
+- `takepicker/app.py` and `takepicker/static/start.html`: the Mac app (`take-picker-app`, optional `[app]` extra, pywebview). A start page to choose or drop the takes, add lyrics and reopen recent projects; it runs the analysis with progress (and the first-run model download, `transcribe.ensure_model`), then loads the same picker page from `server.start()` in the window. `index.html` changes only when `window.pywebview` exists: a Projects button, and Watch opens the video in the default player via `/api/open`. `app.py` imports `webview` only inside functions, so CI (no extra) can import and test it.
 - `scripts/make-test-takes.sh`: three synthetic text-to-speech takes plus `lyrics.txt` for an end-to-end run.
 
 ## Conventions and gotchas
@@ -34,6 +35,11 @@ End to end, on synthetic takes (needs ffmpeg; the first run downloads the Whispe
 ```bash
 scripts/make-test-takes.sh /tmp/tp-takes
 .venv/bin/take-picker /tmp/tp-takes --home /tmp/tp-projects --render
+```
+The Mac app, from the venv (it keeps projects in `~/Movies/Take Picker/`, like the command):
+```bash
+.venv/bin/pip install -e '.[app]'
+.venv/bin/take-picker-app
 ```
 
 ## Session sync (local and cloud)

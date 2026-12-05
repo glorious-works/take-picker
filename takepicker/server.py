@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import platform
 import re
 import subprocess
@@ -28,6 +29,17 @@ def reveal(path: Path) -> None:
         subprocess.run(["explorer", f"/select,{path}"])
     else:
         subprocess.run(["xdg-open", str(path.parent)])
+
+
+def open_file(path: Path) -> None:
+    """Open a file in its default app (QuickTime Player for a video on a Mac)."""
+    system = platform.system()
+    if system == "Darwin":
+        subprocess.run(["open", str(path)])
+    elif system == "Windows":
+        os.startfile(path)  # noqa: S606 - a local file this server wrote
+    else:
+        subprocess.run(["xdg-open", str(path)])
 
 
 class State:
@@ -152,10 +164,10 @@ def make_handler(state: State, port: int):
                     if not started:   # the page shows this text, not just the status code
                         return self._json({"ok": False, "error": "A render is already running"}, 409)
                     return self._json({"ok": True})
-                if path == "/api/reveal":
+                if path in ("/api/reveal", "/api/open"):
                     out = state.get_status().get("output")
                     if out and (state.dir / out).is_file():
-                        reveal(state.dir / out)
+                        (reveal if path == "/api/reveal" else open_file)(state.dir / out)
                     return self._json({"ok": True})
             except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
@@ -202,19 +214,27 @@ def make_handler(state: State, port: int):
     return Handler
 
 
-def serve(project_dir: Path, port: int, open_browser: bool) -> None:
+def start(project_dir: Path, port: int) -> tuple[ThreadingHTTPServer, str]:
+    """Bind the picker's server without serving yet. Port 0 takes any free port; otherwise
+    the first free port from `port` up is used. The caller runs serve_forever()."""
     state = State(project_dir)
     httpd = None
-    for p in range(port, port + 20):
+    for p in ([0] if port == 0 else range(port, port + 20)):
         try:
             httpd = ThreadingHTTPServer(("127.0.0.1", p), make_handler(state, p))
-            port = p
             break
         except OSError:
             continue
     if httpd is None:
         raise SystemExit("No free port found for the picker.")
-    url = f"http://127.0.0.1:{port}/"
+    port = httpd.server_address[1]
+    httpd.RequestHandlerClass = make_handler(state, port)   # Host check needs the real port
+    httpd.state = state
+    return httpd, f"http://127.0.0.1:{port}/"
+
+
+def serve(project_dir: Path, port: int, open_browser: bool) -> None:
+    httpd, url = start(project_dir, port)
     print(f"Picker running at {url}  (Ctrl-C to stop)", flush=True)
     if open_browser:
         webbrowser.open(url)

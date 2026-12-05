@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+app = ["pywebview>=6"]
 
 [project.urls]
 Homepage = "https://glorious.works/works/take-picker/"
@@ -26,6 +27,9 @@ Source = "https://github.com/glorious-works/take-picker"
 
 [project.scripts]
 take-picker = "takepicker.cli:main"
+
+[project.gui-scripts]
+take-picker-app = "takepicker.app:main"
 
 [tool.setuptools]
 packages = ["takepicker"]
