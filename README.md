@@ -12,6 +12,16 @@ It makes nothing up: every sound and frame in the result comes from your own tak
 
 ## Install
 
+### The Mac app
+
+For a Mac with Apple Silicon and macOS 14 (Sonoma) or later. Download the DMG from the [latest release](https://github.com/glorious-works/take-picker/releases/latest), open it and drag Take Picker into Applications. Everything it needs, ffmpeg included, is inside the app.
+
+The app isn't notarised by Apple, so the first time you open it macOS says it can't check it and won't open it. Click **Done**, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Take Picker, then confirm. After that it opens normally.
+
+Drop a folder of takes on the window (or click **Choose folder**), add the lyrics if you have them, and click **Line them up**. The first run downloads Whisper's `large-v3-turbo` model, about 1.6 GB. Projects are kept in `~/Movies/Take Picker/`, and the app lists them under Recent.
+
+### The command line
+
 You need Python 3.11 or later and ffmpeg. On a Mac with [Homebrew](https://brew.sh):
 
 ```bash
@@ -58,8 +68,10 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q
 scripts/make-test-takes.sh /tmp/tp-takes            # three synthetic takes (macOS text-to-speech)
 .venv/bin/take-picker /tmp/tp-takes --home /tmp/tp-projects
+.venv/bin/pip install -e '.[app]' && .venv/bin/take-picker-app   # the app window, from source
+packaging/build-app.sh                                      # dist/Take Picker.app and its DMG
 ```
 
 How it works, and the traps, are in [AGENTS.md](AGENTS.md).
 
-Made with AI: [colophon](https://glorious.works/colophon/). Licensed under the [MIT licence](LICENSE).
+Made with AI: [colophon](https://glorious.works/colophon/). Licensed under the [MIT licence](LICENSE). The Mac app also carries ffmpeg and x264, which are licensed under the GPL; see `Contents/Resources/licences` inside the app, and the source archives attached to each release.

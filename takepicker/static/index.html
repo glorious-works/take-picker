@@ -393,8 +393,13 @@ $("#reset").onclick = () => {
 $("#render").onclick = async () => {
   stop();
   clearTimeout(S.saveTimer);
+  const body = { picks: S.picks };
+  if (window.pywebview) {   // the Mac app asks where to save; the browser saves in the project folder
+    body.out = await window.pywebview.api.choose_output();
+    if (!body.out) return;
+  }
   try {
-    const r = await api("/api/render", { picks: S.picks });
+    const r = await api("/api/render", body);
     if (!r.ok) setStatus(r.error || "A render is already running", true);
   } catch (e) {
     setStatus(e.message || "Could not start render", true);

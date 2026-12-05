@@ -114,6 +114,28 @@ def test_render_cleans_up_temp_dir_on_failure(monkeypatch, tmp_path):
     assert not (tmp_path / "render-tmp").exists()
 
 
+def test_render_goes_to_the_chosen_path_or_the_project_folder(monkeypatch, tmp_path):
+    proj = {
+        "name": "Demo: take/2",
+        "reference": 0,
+        "takes": [{"file": str(tmp_path / "t1.mp4"), "width": 640, "height": 360,
+                   "fps": "30", "hdr": False, "gain_db": 0.0}],
+        "segments": [{"kind": "line", "cells": [{"start": 0.0, "end": 1.0}]}],
+    }
+    monkeypatch.setattr(render, "run", lambda cmd: open(cmd[-1], "wb").write(b"mp4"))
+    monkeypatch.setattr(render, "read_audio", lambda p, s, n, g: np.zeros((n, 2), np.float32))
+
+    chosen = tmp_path / "elsewhere" / "Mine.mp4"
+    chosen.parent.mkdir()
+    chosen.write_bytes(b"old")   # the Save dialog has already confirmed replacing it
+    assert render.render(tmp_path, proj, [0], out=chosen) == chosen
+    assert chosen.read_bytes() == b"mp4" and not (tmp_path / "render-tmp").exists()
+
+    default = render.render(tmp_path, proj, [0])
+    assert default.parent == tmp_path and default.name.startswith("Demo take 2 comp ")
+    assert render.default_name(proj) in (default.name, default.name[:-6] + ".mp4")
+
+
 # --- analyse.py ---
 
 def test_collect_videos_natural_order_and_dedup(tmp_path):
@@ -289,11 +311,33 @@ def test_open_and_reveal_only_touch_the_rendered_output(live_httpd, monkeypatch)
     st, _, _ = _req(port, "POST", "/api/open", body=b"{}", headers=hdr)   # nothing rendered yet
     assert st == 200 and opened == []
 
-    (state.dir / "Demo comp.mp4").write_bytes(b"mp4")
-    state.status = {"state": "done", "output": "Demo comp.mp4"}
+    out = state.dir.parent / "saved elsewhere.mp4"   # anywhere the Save dialog put it
+    out.write_bytes(b"mp4")
+    state.status = {"state": "done", "output": out.name, "path": str(out)}
     _req(port, "POST", "/api/open", body=b"{}", headers=hdr)
     _req(port, "POST", "/api/reveal", body=b"{}", headers=hdr)
-    assert opened == [state.dir / "Demo comp.mp4"] and revealed == [state.dir / "Demo comp.mp4"]
+    assert opened == [out] and revealed == [out]
+
+
+def test_render_output_path_rules(tmp_path):
+    assert server.output_path(None) is None
+    ok = tmp_path / "comp.mp4"
+    assert server.output_path(str(ok)) == ok
+    for bad in ("", 7, "relative.mp4", str(tmp_path / "comp.mov"), str(tmp_path / "missing" / "c.mp4")):
+        with pytest.raises(ValueError):
+            server.output_path(bad)
+
+
+def test_render_request_passes_the_chosen_path(live_httpd, monkeypatch, tmp_path):
+    port = live_httpd.server_address[1]
+    seen = []
+    monkeypatch.setattr(live_httpd.state, "start_render", lambda out=None: seen.append(out) or True)
+    hdr = {"X-Take-Picker": "1"}
+    out = tmp_path / "chosen.mp4"
+    st, _, _ = _req(port, "POST", "/api/render", body=json.dumps({"out": str(out)}).encode(), headers=hdr)
+    assert st == 200 and seen == [out]
+    st, _, _ = _req(port, "POST", "/api/render", body=b'{"out": "/nowhere/x.mp4"}', headers=hdr)
+    assert st == 400 and seen == [out]
 
 
 def test_second_render_while_one_runs_says_why(live_server, monkeypatch):

@@ -8,11 +8,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
 
-from . import analyse, cli, server, transcribe
+from . import analyse, cli, render, server, transcribe
 
 STATIC = Path(__file__).parent / "static"
 MODEL = "large-v3-turbo"
@@ -62,6 +63,7 @@ class Api:
         self._window = None
         self._httpd = None
         self._states = []
+        self._out_dir = None
         self._busy = False
         self._lock = threading.Lock()
         self._last_push = 0.0
@@ -89,6 +91,23 @@ class Api:
             self._busy = True
         threading.Thread(target=self._analyse, args=(folder, lyrics), daemon=True).start()
         return True
+
+    def choose_output(self):
+        """Save dialog for the rendered video; the picker page asks before it renders."""
+        import webview
+        if not self._httpd:
+            return None
+        state = self._httpd.state
+        r = self._window.create_file_dialog(
+            webview.FileDialog.SAVE, directory=str(self._out_dir or state.dir),
+            save_filename=render.default_name(state.project()))
+        if not r:
+            return None
+        path = Path(r if isinstance(r, str) else r[0])
+        if path.suffix.lower() != ".mp4":
+            path = path.with_name(path.name + ".mp4")
+        self._out_dir = path.parent   # the next render in this session offers the same folder
+        return str(path)
 
     # These two leave the page that called them. pywebview hands the return value back to
     # that page, so navigate a moment later, once it has (otherwise it logs a JS error).
@@ -195,6 +214,8 @@ def main(argv=None) -> None:
     # read-only inside an app bundle; this keeps the cache somewhere writable.
     os.environ.setdefault("NUMBA_CACHE_DIR",
                           str(Path.home() / "Library" / "Caches" / "Take Picker" / "numba"))
+    if getattr(sys, "frozen", False):   # inside Take Picker.app: use the ffmpeg it carries
+        os.environ["PATH"] = os.pathsep.join([str(Path(sys._MEIPASS) / "bin"), os.environ.get("PATH", "")])
     import webview
 
     cli.media.require_ffmpeg()
@@ -202,7 +223,8 @@ def main(argv=None) -> None:
     window = webview.create_window(
         "Take Picker", str(STATIC / "start.html"), js_api=api,
         width=1280, height=860, min_size=(900, 600), background_color="#14151a",
-        localization={"global.quitConfirmation": "A video is still rendering. Quit and stop it?"})
+        localization={"global.quitConfirmation": "A video is still rendering. Quit and stop it?",
+                      "global.saveFile": "Save the video"})
     api._window = window
     window.events.loaded += api._on_loaded
     window.events.closing += api._on_closing

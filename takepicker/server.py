@@ -42,6 +42,19 @@ def open_file(path: Path) -> None:
         subprocess.run(["xdg-open", str(path)])
 
 
+def output_path(raw) -> Path | None:
+    """Where the page asked the render to go (the Mac app's Save dialog), or None for the
+    project folder. Only an .mp4 in a folder that exists."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw:
+        raise ValueError("out must be a file path")
+    p = Path(raw).expanduser()
+    if not p.is_absolute() or p.suffix.lower() != ".mp4" or not p.parent.is_dir() or p.is_dir():
+        raise ValueError("The video has to be saved as an .mp4 file in a folder that exists")
+    return p
+
+
 class State:
     def __init__(self, project_dir: Path):
         self.dir = project_dir.resolve()
@@ -74,7 +87,7 @@ class State:
             tmp.write_text(json.dumps({"signature": proj["signature"], "picks": picks}))
             tmp.replace(self.dir / "picks.json")
 
-    def start_render(self) -> bool:
+    def start_render(self, out: Path | None = None) -> bool:
         with self.lock:
             if self.status.get("state") == "rendering":
                 return False
@@ -87,9 +100,9 @@ class State:
         def work():
             t0 = time.time()
             try:
-                out = render.render(self.dir, self.project(), self.picks(), progress)
+                done = render.render(self.dir, self.project(), self.picks(), progress, out)
                 with self.lock:
-                    self.status = {"state": "done", "output": out.name,
+                    self.status = {"state": "done", "output": done.name, "path": str(done),
                                    "seconds": round(time.time() - t0)}
             except Exception as e:  # report to the page rather than die silently
                 with self.lock:
@@ -158,16 +171,17 @@ def make_handler(state: State, port: int):
                     state.save_picks(data["picks"])
                     return self._json({"ok": True})
                 if path == "/api/render":
+                    out = output_path(data.get("out"))
                     if "picks" in data:
                         state.save_picks(data["picks"])
-                    started = state.start_render()
+                    started = state.start_render(out)
                     if not started:   # the page shows this text, not just the status code
                         return self._json({"ok": False, "error": "A render is already running"}, 409)
                     return self._json({"ok": True})
                 if path in ("/api/reveal", "/api/open"):
-                    out = state.get_status().get("output")
-                    if out and (state.dir / out).is_file():
-                        (reveal if path == "/api/reveal" else open_file)(state.dir / out)
+                    done = state.get_status().get("path")   # set by the server, never the page
+                    if done and Path(done).is_file():
+                        (reveal if path == "/api/reveal" else open_file)(Path(done))
                     return self._json({"ok": True})
             except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
@@ -208,8 +222,11 @@ def make_handler(state: State, port: int):
                             break
                         self.wfile.write(chunk)
                         left -= len(chunk)
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # the browser cancelled a range request, which is normal for video
+            except OSError:
+                # The browser cancelled a range request, which is normal for video, or macOS ran
+                # out of socket buffer (errno 55, seen with WebKit's parallel range requests).
+                # Either way the player asks again.
+                pass
 
     return Handler
 

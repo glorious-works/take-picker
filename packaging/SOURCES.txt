@@ -1,0 +1,10 @@
+Take Picker.app carries its own ffmpeg and ffprobe, built from these unmodified sources by
+packaging/build-ffmpeg.sh in https://github.com/glorious-works/take-picker:
+
+- FFmpeg 9.1: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  sha256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+- x264, commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55 of https://code.videolan.org/videolan/x264
+
+Both are licensed under the GNU General Public License, version 2 or later (COPYING files
+alongside this one). The exact source archives are attached to each GitHub release of
+Take Picker that includes the app, and ffmpeg-buildconf.txt lists the build configuration.

@@ -31,6 +31,12 @@ def plan(project: dict, picks: list) -> list[dict]:
     return items
 
 
+def default_name(project: dict) -> str:
+    """The rendered video's file name: '<project> comp <date time>.mp4'."""
+    safe = re.sub(r"\s+", " ", re.sub(r'[\\/:"*?<>|]+', " ", project["name"])).strip().lstrip(".") or "Takes"
+    return f"{safe} comp {time.strftime('%Y-%m-%d %H%M')}.mp4"
+
+
 def output_size(ref: dict) -> tuple[int, int]:
     w, h = ref["width"], ref["height"]
     scale = min(1.0, MAX_LONG_SIDE / max(w, h))
@@ -70,7 +76,9 @@ def join_audio(pieces: list[np.ndarray], xfade: int) -> np.ndarray:
     return np.clip(a, -1.0, 1.0)
 
 
-def render(project_dir: Path, project: dict, picks: list, progress=lambda f, m: None) -> Path:
+def render(project_dir: Path, project: dict, picks: list, progress=lambda f, m: None,
+           out: Path | None = None) -> Path:
+    """Render to `out` (replacing it), or by default to a new file in the project folder."""
     items = plan(project, picks)
     if not items:
         raise ValueError("Nothing is picked, so there is nothing to render.")
@@ -118,15 +126,16 @@ def render(project_dir: Path, project: dict, picks: list, progress=lambda f, m: 
         mixed.astype(np.float32).tofile(raw)
         (work / "list.txt").write_text("\n".join(listing) + "\n")
 
-        safe_proj = re.sub(r"\s+", " ", re.sub(r'[\\/:"*?<>|]+', " ", project["name"])).strip().lstrip(".") or "Takes"
-        stamp = time.strftime("%Y-%m-%d %H%M")
-        out = project_dir / f"{safe_proj} comp {stamp}.mp4"
-        if out.exists():
-            out = project_dir / f"{safe_proj} comp {time.strftime('%Y-%m-%d %H%M%S')}.mp4"
+        if out is None:
+            out = project_dir / default_name(project)
+            if out.exists():
+                out = out.with_name(out.stem + time.strftime("%S") + ".mp4")
+        done = work / "comp.mp4"   # moved into place only once complete
         run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", work / "list.txt",
              "-f", "f32le", "-ar", str(AUDIO_SR), "-ac", "2", "-i", raw,
              "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if hdr else []),
-             "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", out])
+             "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", done])
+        shutil.move(done, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")

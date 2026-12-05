@@ -13,6 +13,7 @@ A local command-line tool that takes several videos of the same song, lines up e
 - `takepicker/server.py` and `takepicker/static/index.html`: the picker (range-request video serving, picks autosave, render with progress). `server.start()` binds without serving, for the app.
 - `takepicker/app.py` and `takepicker/static/start.html`: the Mac app (`take-picker-app`, optional `[app]` extra, pywebview). A start page to choose or drop the takes, add lyrics and reopen recent projects; it runs the analysis with progress (and the first-run model download, `transcribe.ensure_model`), then loads the same picker page from `server.start()` in the window. `index.html` changes only when `window.pywebview` exists: a Projects button, and Watch opens the video in the default player via `/api/open`. `app.py` imports `webview` only inside functions, so CI (no extra) can import and test it.
 - `scripts/make-test-takes.sh`: three synthetic text-to-speech takes plus `lyrics.txt` for an end-to-end run.
+- `packaging/`: the self-contained `Take Picker.app` and DMG. `build-app.sh` runs it all; `build-ffmpeg.sh` builds a static ffmpeg and ffprobe; `take-picker.spec` is the PyInstaller spec; `launch.py` its entry point; `icon.svg` the icon source; `SOURCES.txt` the GPL source note that ships in the app.
 
 ## Conventions and gotchas
 - Projects live outside the repo, in `~/Movies/Take Picker/<name>/` (override with `--home`). Each holds `project.json`, `picks.json`, `proxies/`, `cache/` and the rendered `<name> comp <timestamp>.mp4`.
@@ -25,6 +26,16 @@ A local command-line tool that takes several videos of the same song, lines up e
 - `.env.example` exists for the convention only: the tool reads no environment variables.
 - **This is a public Glorious Works repo.** Commits are authored as `Glorious Works <hello@glorious.works>`, set in this repo's git config; keep it. Merge PRs locally (`git merge --ff-only` on `main`, then push), never with GitHub's merge button or `gh pr merge`, which author the commit as whoever merges, and never enable auto-merge. `main` has a ruleset: the `check` job must pass on a commit before it can reach `main`, and force-pushes and deletion are blocked. Work on a branch, open a PR so CI runs, then fast-forward `main` to it locally and push. Nothing personal goes in code, docs, fixtures or history: no real people's names beyond the maintainer's, no real recordings, no song lyrics (the test takes are synthetic and their lyrics were written for them).
 - The README ends "Made with AI: colophon", and the site's colophon names Take Picker in its disclosure. Keep both.
+
+## Packaging the Mac app
+- **Ad-hoc signed, never notarised.** Decided 5 Dec 2026: no Apple Developer Program. The README tells people how to get past Gatekeeper (Privacy & Security → Open Anyway); don't add Developer ID signing, hardened-runtime entitlements or notarisation unless that decision changes.
+- **Build from the python.org Python** (`/Library/Frameworks/Python.framework/Versions/3.13`), not Homebrew's, whose binaries only run on the macOS they were built for. `build-app.sh` makes a fresh `build/app-venv` from it every time.
+- **macOS 14 is the floor**, set by the newest wheels (numpy, scipy and av are tagged `macosx_14_0_arm64`). ffmpeg is built with the same deployment target. arm64 only.
+- **ffmpeg is built, not copied.** Homebrew's ffmpeg links some 40 Homebrew dylibs. `build-ffmpeg.sh` builds static `ffmpeg`/`ffprobe` from FFmpeg 9.1 (sha256 pinned, matching Homebrew's) and x264 (pinned commit) with `--disable-autodetect`, then checks every encoder, filter and demuxer Take Picker uses, and that `otool -L` shows only macOS libraries. It compiles in a temporary folder because both build systems break on the space in "Coding 2026". When you change what Take Picker asks of ffmpeg, add it to those checks. Bumping FFmpeg or x264: update the pins there and in `SOURCES.txt`.
+- **GPL:** the app ships the FFmpeg and x264 licences, `SOURCES.txt` and the build configuration in `Contents/Resources/licences`. Every GitHub release with a DMG must also attach `build/ffmpeg/sources/*` (the exact source archives).
+- **In the bundle**, `app.main()` puts `sys._MEIPASS/bin` (the bundled ffmpeg) first on `PATH`, so `media.py` and `render.py` need no changes, and sets `NUMBA_CACHE_DIR` under `~/Library/Caches/Take Picker`, because librosa caches compiled numba code beside its own (read-only) source.
+- **Excluded from the bundle:** `onnxruntime` (only for faster-whisper's voice-activity filter, unused) and `matplotlib` (only for `librosa.display`). If either is ever imported for real, take it out of `excludes` in the spec.
+- The Whisper model is not bundled: the start page downloads it on the first run, into the shared Hugging Face cache.
 
 ## Verify
 Run these before committing; CI (`.github/workflows/ci.yml`, job `check`, on Ubuntu) runs the same tests plus an installed-package check, and they must pass on `main`.
