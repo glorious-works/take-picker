@@ -1,10 +1,36 @@
-Take Picker.app carries its own ffmpeg and ffprobe, built from these unmodified sources by
-packaging/build-ffmpeg.sh in https://github.com/glorious-works/take-picker:
+Take Picker.app carries two sets of third-party media code under the GPL and LGPL: its own
+ffmpeg and ffprobe, and the libraries that come with PyAV. Their licences are in the ffmpeg and
+PyAV folders of Contents/Resources/licences. The exact GPL and LGPL source archives named
+here are attached to each GitHub release of Take Picker that includes the app:
+https://github.com/glorious-works/take-picker/releases
+
+1. ffmpeg and ffprobe, built from these unmodified sources by packaging/build-ffmpeg.sh in
+https://github.com/glorious-works/take-picker:
 
 - FFmpeg 9.1: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
   sha256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 - x264, commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55 of https://code.videolan.org/videolan/x264
 
-Both are licensed under the GNU General Public License, version 2 or later (COPYING files
-alongside this one). The exact source archives are attached to each GitHub release of
-Take Picker that includes the app, and ffmpeg-buildconf.txt lists the build configuration.
+Both are licensed under the GNU General Public License, version 2 or later (the COPYING files
+in licences/ffmpeg). licences/ffmpeg/ffmpeg-buildconf.txt lists the build configuration.
+
+2. PyAV 19.0.2 (https://pypi.org/project/av/19.0.2/), which faster-whisper uses to read audio.
+Its wheel carries FFmpeg's libraries and the codecs they use in av/.dylibs, built by
+pyav-ffmpeg release 9.0.2-1 (https://github.com/PyAV-Org/pyav-ffmpeg/releases/tag/9.0.2-1).
+That release's scripts/pkg.py names each source archive and its sha256,
+scripts/build-ffmpeg.py the build configuration, and patches/ the changes made to the sources:
+
+- FFmpeg 9.0.2: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+  Built with --enable-version3, so licensed under the GNU Lesser General Public License,
+  version 3 or later. pyav-ffmpeg's patches/ffmpeg.patch moves libx264 and libx265 off
+  FFmpeg's GPL list (to its version-3 list).
+- x264, the same commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55: GNU General Public License,
+  version 2 or later.
+- x265 4.3, https://github.com/Multicorewareinc/x265/releases/download/4.3/x265_4.3.tar.gz,
+  with pyav-ffmpeg's patches/x265.patch: GNU General Public License, version 2 or later.
+- LAME 3.101.0 from https://github.com/basswood-io/bwlame (tag v3.101.0), statically linked
+  into libavcodec: GNU Lesser General Public License, version 2.1.
+- dav1d 1.5.4, opus 1.6.1, SVT-AV1 4.2.0, libvpx 1.17.0 (with pyav-ffmpeg's patches/vpx.patch),
+  libwebp 1.6.0 and libvmaf 3.2.1: BSD-style licences, some with patent grants.
+
+PyAV itself is under a BSD-style licence. All of these licence texts are in licences/PyAV.

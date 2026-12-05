@@ -35,6 +35,8 @@ rm -rf "$VENV"
 "$PY" -m venv "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
 "$VENV/bin/pip" install -q "$ROOT[app]" "pyinstaller>=6.10"
+# Fails if PyAV is not the version SOURCES.txt names; fetches its sources and licence texts
+"$VENV/bin/python" "$ROOT/packaging/pyav_sources.py"
 
 rm -rf "$DIST/Take Picker" "$DIST/Take Picker.app"
 "$VENV/bin/pyinstaller" --noconfirm --clean --log-level WARN \

@@ -7,13 +7,15 @@ from PyInstaller.utils.hooks import collect_data_files
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 FF = os.path.join(ROOT, "build", "ffmpeg")
+PYAV_LICENCES = os.path.join(ROOT, "build", "pyav-licences")   # from packaging/pyav_sources.py
+SOURCES = os.path.join(ROOT, "packaging", "SOURCES.txt")
 with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
     VERSION = tomllib.load(fh)["project"]["version"]
 
 licences = [(os.path.join(ROOT, "LICENSE"), "licences/Take Picker")] + [
     (os.path.join(FF, name), "licences/ffmpeg")
     for name in ("FFmpeg-COPYING.GPLv2", "FFmpeg-LICENSE.md", "x264-COPYING", "ffmpeg-buildconf.txt")
-] + [(os.path.join(ROOT, "packaging", "SOURCES.txt"), "licences/ffmpeg")]
+] + [(SOURCES, "licences/ffmpeg"), (PYAV_LICENCES, "licences/PyAV"), (SOURCES, "licences/PyAV")]
 
 a = Analysis(
     [os.path.join(ROOT, "packaging", "launch.py")],
@@ -50,7 +52,7 @@ app = BUNDLE(
         "LSMinimumSystemVersion": "14.0",
         "LSApplicationCategoryType": "public.app-category.video",
         "NSHighResolutionCapable": True,
-        "NSHumanReadableCopyright": "Glorious Works. MIT licence; ffmpeg and x264 under the GPL.",
+        "NSHumanReadableCopyright": "Glorious Works. MIT licence; ffmpeg, x264 and x265 under the GPL.",
         "NSDocumentsFolderUsageDescription": "Take Picker reads the videos and lyrics you choose.",
         "NSDesktopFolderUsageDescription": "Take Picker reads the videos and lyrics you choose.",
         "NSDownloadsFolderUsageDescription": "Take Picker reads the videos and lyrics you choose.",
