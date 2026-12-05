@@ -44,9 +44,9 @@ def wheel(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bl, "fetch", fetch)
 
-    def build(binary_names=("good-1.0.0",), lock_checksum=None, repo_licences=True):
+    def build(binary_names=("good-1.0.0",), lock_checksum=None, repo_licences=True, extra={}):
         good = serve(bl.crate("good", "1.0.0"), crate_archive("good-1.0.0", {
-            "LICENSE-MIT": b"MIT text", "src/license.rs": b"code", "src/lib.rs": b"code"}))
+            "LICENSE-MIT": b"MIT text", "src/license.rs": b"code", "src/lib.rs": b"code", **extra}))
         bare = serve(bl.crate("bare", "2.0.0"), crate_archive("bare-2.0.0", {
             ".cargo_vcs_info.json": b'{"git": {"sha1": "abc123"}}', "src/lib.rs": b"code"}))
         lock = serve("lock", "".join(
@@ -105,6 +105,12 @@ def test_crates_fail_when_the_binary_names_a_crate_the_sbom_does_not(wheel, tmp_
 def test_crates_fail_when_the_lock_disagrees_with_the_sbom(wheel, tmp_path):
     with pytest.raises(SystemExit, match="does not pin"):
         bl.crates(wheel(lock_checksum="0" * 64), tmp_path / "out", set())
+
+
+@pytest.mark.parametrize("name", ["/tmp/LICENSE", "../LICENSE", "src/./LICENSE"])
+def test_crates_refuse_a_licence_file_outside_the_crate(wheel, tmp_path, name):
+    with pytest.raises(SystemExit, match="outside"):
+        bl.crates(wheel(extra={name: b"text"}), tmp_path / "out", set())
 
 
 def test_crates_fail_on_a_crate_with_no_licence_file_and_no_pin(wheel, tmp_path):

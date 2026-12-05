@@ -329,7 +329,7 @@ def crate_notices(key, path, out, used):
             relative = member.name.removeprefix(top)
             if not member.isfile():
                 continue
-            if relative == member.name or ".." in relative.split("/"):
+            if relative == member.name or {"", ".", ".."} & set(relative.split("/")):
                 fail(f"{path.name} holds {member.name}, outside {top}")
             if relative == ".cargo_vcs_info.json":
                 vcs = json.loads(tar.extractfile(member).read())
