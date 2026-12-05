@@ -1,6 +1,7 @@
 # PyInstaller spec for Take Picker.app. Run it through packaging/build-app.sh, which builds
 # ffmpeg first and uses a clean venv from the python.org Python.
 import os
+import sys
 import tomllib
 
 from PyInstaller.utils.hooks import collect_data_files
@@ -28,6 +29,12 @@ a = Analysis(
     excludes=["onnxruntime", "tkinter", "matplotlib", "pytest", "IPython"],
     noarchive=False,
 )
+# Licence notices for everything else the Analysis bundles: the Python packages, the native code
+# they carry, and Python itself (packaging/bundle_licences.py). It fails on anything it can't place.
+sys.path.insert(0, SPECPATH)
+from bundle_licences import collect
+sys.path.pop(0)
+a.datas += collect(a)
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
