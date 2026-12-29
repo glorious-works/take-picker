@@ -8,13 +8,13 @@ A tool from [Glorious Works](https://glorious.works) for home music videos and f
 - Cuts land in the breaths between lines, with a short audio crossfade at each join, and the takes are evened out in volume. Phone video shot sideways is turned upright, and iPhone HDR stays HDR.
 - Everything runs on your own computer. The only thing it fetches is the Whisper model, once, on the first run.
 
-It makes nothing up: every sound and frame in the result comes from your own takes. Its page in Works, [glorious.works/works/take-picker](https://glorious.works/works/take-picker/), says what it is for and where it goes wrong.
+It makes nothing up: every sound and frame in the result comes from your own takes. Its page in Try, [glorious.works/try/take-picker](https://glorious.works/try/take-picker/), says what it is for and where it goes wrong.
 
 ## Install
 
 ### The Mac app
 
-For a Mac with Apple Silicon and macOS 14 (Sonoma) or later. Download the DMG from the [latest release](https://github.com/glorious-works/take-picker/releases/latest), open it and drag Take Picker into Applications. Everything it needs, ffmpeg included, is inside the app.
+For a Mac with Apple Silicon and macOS 14 (Sonoma) or later. Download [Take.Picker.0.1.0.dmg](https://github.com/glorious-works/take-picker/releases/download/v0.1.0/Take.Picker.0.1.0.dmg) (or view the [latest release](https://github.com/glorious-works/take-picker/releases/latest) for checksums and bundled source archives), open it and drag Take Picker into Applications. Everything it needs, ffmpeg included, is inside the app.
 
 The app isn't notarised by Apple, so the first time you open it macOS says it can't check it and won't open it. Click **Done**, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Take Picker, then confirm. After that it opens normally.
 
